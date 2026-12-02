@@ -1,0 +1,640 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Garage manager: three directions</title>
+<!--
+  PROTOTYPE, throwaway. Three directions for the same app, switchable with ?d=A|B|C,
+  the bar at the bottom, or the arrow keys.
+    A Logbook    start from the list of jobs
+    B Garage     start from the cars
+    C Workbench  cars and jobs on one screen
+  All three follow the answers so far: customers' cars, jobs entered at a computer
+  afterwards, reports read by the mechanic, spent = parts only, reminders on,
+  price list built from scratch. Sample data lives in memory and resets on reload.
+  Round 4: opens on C, and a job can carry receipts (photos or PDFs) that the
+  vehicle report can include.
+-->
+<style>
+*{box-sizing:border-box}
+:root{--charged:#2a78d6;--spent:#eb6834}
+:root.dark{--charged:#3987e5;--spent:#d95926}
+:root.standalone{--background:#f4f3ef;--foreground:#1b1b1a;--card:#fff;--muted:#f1f0eb;--muted-foreground:#6b6a65;--border:#dedcd4;--primary:#1b1b1a;--primary-foreground:#fff;--radius:10px;--font-sans:system-ui,-apple-system,"Segoe UI",sans-serif}
+@media (prefers-color-scheme:dark){:root.standalone:not(.shot){--background:#0f0f0e;--foreground:#f0efec;--card:#1a1a19;--muted:#232321;--muted-foreground:#a3a29b;--border:#33332f;--primary:#f0efec;--primary-foreground:#141413}}
+.standalone body{margin:0;padding:20px 20px 84px;background:var(--background);color:var(--foreground);font-family:var(--font-sans)}
+.standalone .stage,.standalone #sw{max-width:1120px;margin-left:auto;margin-right:auto}
+.shot body{padding:0}.shot #sw,.shot #toast{display:none}.shot .win{border:0;border-radius:0}
+
+/* direction switcher: not part of the design being judged */
+#sw{display:flex;align-items:center;gap:8px;margin-bottom:10px;font:13px/1.3 var(--font-sans,system-ui);flex-wrap:wrap}
+#sw button{border:1px solid var(--border);background:transparent;color:inherit;border-radius:999px;height:28px;min-width:28px;padding:4px 12px;cursor:pointer;font:inherit}
+#sw button.on{background:var(--foreground);color:var(--card);border-color:transparent;font-weight:600}
+#sw .bet{color:var(--muted-foreground)}
+#sw .sep{width:1px;height:18px;background:var(--border)}
+.standalone #sw{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);margin:0;z-index:50;background:#161615;color:#f4f3ef;padding:8px 14px;border-radius:999px;box-shadow:0 8px 28px rgba(0,0,0,.35);white-space:nowrap;flex-wrap:nowrap;--border:#4a4a45;--foreground:#f4f3ef;--card:#161615;--muted-foreground:#b5b4ad}
+
+.stage{position:relative}
+.win{position:relative;height:var(--win-h,720px);background:var(--card);color:var(--foreground);border:1px solid var(--border);border-radius:var(--radius,10px);overflow:hidden;font:13.5px/1.45 var(--font-sans,system-ui);display:flex;flex-direction:column}
+.win button{font:inherit;color:inherit;cursor:pointer}
+.win h2,.win h3,.win h4{margin:0}
+.win h2{font-size:19px;letter-spacing:-.01em}
+.win h3{font-size:15px}
+.win h4{font-size:12px;font-weight:600;color:var(--muted-foreground);text-transform:uppercase;letter-spacing:.04em;margin:18px 0 6px}
+.btn{border:1px solid var(--border);background:transparent;border-radius:8px;padding:6px 12px;font-weight:500;white-space:nowrap}
+.btn:hover{background:var(--muted)}
+.btn.pri{background:var(--primary);color:var(--primary-foreground);border-color:transparent}
+.btn.pri:hover{opacity:.9}
+.btn.on{background:var(--muted);border-color:var(--foreground);font-weight:600}
+.link{border:0;background:none;padding:0;color:var(--muted-foreground);text-align:left}
+.link:hover{color:var(--foreground)}
+.link.strong{color:inherit}
+.link.strong:hover{text-decoration:underline}
+.dim{color:var(--muted-foreground)}
+.sm{font-size:12px}
+.num{font-variant-numeric:tabular-nums}
+.r{text-align:right}
+.row{display:flex;align-items:center;gap:8px}
+.grow{flex:1}
+.win input,.win select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--border);border-radius:7px;padding:6px 8px;min-width:0;width:100%}
+.win label,.fld{font-size:12px;color:var(--muted-foreground);display:grid;gap:4px;min-width:0}
+.win label input,.win label select,.tok{font-size:13.5px;color:var(--foreground)}
+.body{flex:1;overflow:auto;padding:16px}
+.brand{font-weight:700;letter-spacing:-.01em;font-size:15px}
+.win table{width:100%;border-collapse:collapse}
+.win th{text-align:left;font-weight:500;color:var(--muted-foreground);font-size:12px;padding:6px 8px;border-bottom:1px solid var(--border);white-space:nowrap}
+.win td{padding:7px 8px;border-bottom:1px solid var(--border);vertical-align:top}
+.win th.r{text-align:right}
+.chip{display:inline-block;border:1px solid var(--border);border-radius:999px;padding:2px 9px;font-size:12px;margin:0 4px 4px 0;background:transparent}
+.chip.sel{background:var(--primary);color:var(--primary-foreground);border-color:transparent}
+.tag{display:inline-block;border:1px dashed var(--muted-foreground);border-radius:6px;padding:0 6px;font-size:11.5px;margin:2px 4px 0 0}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin:14px 0}
+.tile{border:1px solid var(--border);border-radius:10px;padding:10px 12px}
+.tile .k{font-size:12px;color:var(--muted-foreground)}
+.tile .v{font-size:20px;font-weight:650;font-variant-numeric:tabular-nums}
+.empty{padding:44px 20px;text-align:center}
+.empty b{font-size:15px}
+
+.top{display:flex;align-items:center;gap:16px;padding:10px 16px;border-bottom:1px solid var(--border)}
+.tabs{display:flex;gap:2px;flex:1}
+.tab{border:0;background:none;padding:6px 10px;border-radius:7px;color:var(--muted-foreground)!important}
+.tab.on{background:var(--muted);color:var(--foreground)!important;font-weight:600}
+.tab small{font-weight:500;font-size:11px;border:1px solid var(--border);border-radius:999px;padding:0 6px;margin-left:4px}
+
+/* the job form, shared by all three */
+.entry{padding:12px 16px 14px;border-bottom:1px solid var(--border);background:var(--muted);display:grid;gap:8px}
+.e1{display:grid;grid-template-columns:136px minmax(0,1fr) minmax(0,1.5fr);gap:8px;align-items:start}
+.e1.fx{grid-template-columns:136px minmax(0,1fr)}
+.e2{display:grid;grid-template-columns:104px 88px 88px minmax(0,1fr) auto;gap:8px;align-items:end}
+.tok{display:flex;flex-wrap:wrap;gap:4px;align-items:center;background:var(--card);border:1px solid var(--border);border-radius:7px;padding:3px 6px;min-height:34px}
+.tok input{border:0;padding:3px 2px;flex:1;min-width:110px;background:transparent;outline:0}
+.tok .chip{margin:0;padding:1px 3px 1px 9px;display:inline-flex;align-items:center}
+.tok .chip button{border:0;background:none;color:inherit;padding:0 5px;font-size:15px;line-height:1}
+.tok:focus-within{outline:2px solid var(--ring,var(--foreground));outline-offset:-1px}
+.lbar{padding:8px 16px;border-bottom:1px solid var(--border)}
+.lbar input{max-width:320px}
+.ledger{flex:1;min-height:0;display:flex;flex-direction:column}
+.b-table{flex:1;overflow:auto}
+.b-table th{position:sticky;top:0;background:var(--card);z-index:1}
+.b-table td:first-child,.b-table th:first-child{padding-left:16px}
+.b-table td:last-child,.b-table th:last-child{padding-right:16px}
+.mrow td{background:var(--muted);font-weight:600;font-size:12px}
+tr.new td{animation:flash 2s ease-out}
+@keyframes flash{from{background:color-mix(in srgb,var(--charged) 28%,transparent)}to{background:transparent}}
+.b-foot{display:flex;gap:20px;justify-content:flex-end;padding:10px 16px;border-top:1px solid var(--border);font-weight:600}
+.b-foot span span{font-weight:400;color:var(--muted-foreground);margin-right:6px}
+
+/* A: vehicles grouped by customer */
+.cust{border:1px solid var(--border);border-radius:10px;margin-bottom:10px;overflow:hidden}
+.cust-h{display:flex;justify-content:space-between;padding:8px 14px;background:var(--muted);font-size:12.5px}
+.vrow{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1.7fr) 56px 76px;gap:12px;align-items:center;width:100%;border:0;border-top:1px solid var(--border);background:transparent;padding:10px 14px;text-align:left}
+.vrow:hover{background:var(--muted)}
+.vhead{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-top:10px;flex-wrap:wrap}
+.tl{display:grid;grid-template-columns:104px 1fr auto;gap:12px;padding:10px 0;border-top:1px solid var(--border)}
+.inline{border:1px solid var(--border);border-radius:10px;overflow:hidden;margin-top:12px}
+.inline .entry{border-bottom:0}
+
+/* B: cards */
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+.vcard{text-align:left;border:1px solid var(--border);border-radius:10px;padding:14px;background:transparent;display:flex;flex-direction:column;gap:3px;min-height:132px}
+.vcard:hover{border-color:var(--foreground)}
+.vcard .last{margin-top:8px;font-size:12.5px}
+.vcard .vfoot{margin-top:auto;padding-top:10px;display:flex;justify-content:space-between;font-size:12.5px}
+.dues{display:flex;gap:10px;flex-wrap:wrap}
+.due{border:1px dashed var(--muted-foreground);border-radius:10px;padding:8px 12px;background:transparent;text-align:left;min-width:200px}
+.due:hover{background:var(--muted)}
+.modal.wide{width:min(700px,100%);padding:0}
+.modal.wide .mh{display:flex;align-items:center;padding:14px 16px}
+.modal.wide .entry{border-top:1px solid var(--border);border-bottom:0}
+
+/* C: split view */
+.split{flex:1;min-height:0;display:flex}
+.side{width:236px;flex:none;border-right:1px solid var(--border);display:flex;flex-direction:column;min-height:0}
+.side-s{padding:10px}
+.slist{flex:1;overflow:auto;padding:0 6px 6px}
+.sgrp{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted-foreground);padding:10px 8px 3px}
+.srow{display:flex;justify-content:space-between;align-items:baseline;gap:6px;width:100%;border:0;background:none;padding:6px 8px;border-radius:7px;text-align:left}
+.srow:hover{background:var(--muted)}
+.srow.on{background:var(--muted);font-weight:600}
+.srow .tag{margin:0;font-weight:400}
+.side-f{padding:10px;border-top:1px solid var(--border)}
+.side-f .btn{width:100%}
+.pane{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0}
+.phead{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--border);flex-wrap:wrap}
+
+/* Money */
+.legend{display:flex;gap:14px;font-size:12px;color:var(--muted-foreground);margin-bottom:8px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.bars{display:flex;gap:6px;align-items:flex-end;border:1px solid var(--border);border-radius:10px;padding:14px 14px 10px}
+.mg{flex:1;text-align:center;font-size:12px;min-width:0}
+.pair{height:150px;display:flex;align-items:flex-end;justify-content:center;gap:2px;border-bottom:1px solid var(--border);margin-bottom:6px}
+.bar{width:16px;border-radius:4px 4px 0 0}
+.bar.ch{background:var(--charged)}.bar.sp{background:var(--spent)}
+.bar:hover{opacity:.8}
+
+/* Prices */
+.ptab input{padding:4px 8px}
+.ptab td{vertical-align:middle}
+.ptab .n{width:104px}
+
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px;z-index:5}
+.modal{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:18px;width:min(440px,100%);max-height:100%;overflow:auto}
+.f{display:grid;gap:12px;margin-top:12px}
+.f2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.f3{display:grid;grid-template-columns:80px 1fr 1fr;gap:10px}
+
+/* report: paper, so fixed ink on white in both themes */
+.rbar{display:flex;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+.sheet{background:#fff;color:#1b1b1a;border:1px solid #dedcd4;border-radius:6px;padding:26px 28px;max-width:700px;margin:0 auto;box-shadow:0 2px 14px rgba(0,0,0,.08);font-size:12.5px}
+.sheet-h{display:flex;justify-content:space-between;gap:12px;border-bottom:2px solid #1b1b1a;padding-bottom:10px}
+.sheet-t{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:#6b6a65}
+.sheet-s{font-size:20px;font-weight:700}
+.sheet-info{display:flex;gap:18px;flex-wrap:wrap;margin:10px 0 14px;color:#6b6a65}
+.sheet-info b{color:#1b1b1a;font-weight:600}
+.sheet th{color:#6b6a65;border-color:#dedcd4}
+.sheet td{border-color:#eceae3}
+.sheet tfoot td{font-weight:700;border-bottom:0;border-top:2px solid #1b1b1a}
+.sheet-f{margin-top:14px;color:#6b6a65;font-size:11.5px}
+
+/* receipts */
+.e3{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--muted-foreground)}
+.e3 .btn{padding:4px 10px;font-size:12.5px;color:var(--foreground);background:var(--card)}
+.fchip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--border);background:var(--card);border-radius:7px;padding:2px 2px 2px 3px;font-size:12px;color:var(--foreground);max-width:210px}
+.fchip img,.fchip .pdf{width:20px;height:26px;object-fit:cover;object-position:top;border-radius:3px;border:1px solid var(--border);flex:none}
+.pdf{display:inline-grid;place-items:center;font-size:8px;font-weight:700;letter-spacing:.03em;background:var(--muted);color:var(--foreground)}
+.fchip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fchip button{border:0;background:none;padding:0 5px;font-size:15px;line-height:1}
+.rc{border:1px solid var(--border);background:transparent;border-radius:999px;padding:1px 9px;font-size:12px;white-space:nowrap}
+.rc.none{border-style:dashed;color:var(--muted-foreground)!important}
+.rc:hover{background:var(--muted)}
+.modal.rcm{width:min(660px,100%)}
+.rgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px;margin-top:14px}
+.rcard{border:1px solid var(--border);border-radius:8px;overflow:hidden;display:flex;flex-direction:column}
+.rthumb{border:0;padding:0;background:#fff;display:block}
+.rthumb img,.rthumb .pdf{display:grid;width:100%;height:180px;object-fit:contain;font-size:15px}
+.rcard .cap{display:flex;align-items:center;gap:6px;padding:6px 8px;font-size:12px;border-top:1px solid var(--border)}
+.rcard .cap span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rbig{margin-top:10px;text-align:center;background:var(--muted);border-radius:8px;padding:12px}
+.rbig img{max-width:100%;max-height:440px}
+.rbig embed{width:100%;height:440px;border:0}
+.sheet-r{margin-top:24px;border-top:2px solid #1b1b1a;padding-top:10px}
+.rjob{margin-top:14px;break-inside:avoid}
+.rjob .rh{font-weight:600}
+.rjob .rh span{font-weight:400;color:#6b6a65}
+.rimgs{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start;margin-top:8px}
+.rimgs img{max-width:calc(50% - 6px);max-height:430px;border:1px solid #dedcd4}
+.rpdf{width:calc(50% - 6px);border:1px dashed #9a988f;border-radius:4px;padding:14px;color:#6b6a65}
+.rpdf b{color:#1b1b1a;display:block;margin-bottom:4px;word-break:break-all}
+#printroot{display:none}
+
+#toast{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);background:#161615;color:#f4f3ef;padding:8px 14px;border-radius:999px;font:13px var(--font-sans,system-ui);z-index:20;box-shadow:0 6px 20px rgba(0,0,0,.3);white-space:nowrap}
+#tip{position:fixed;pointer-events:none;background:#161615;color:#f4f3ef;padding:4px 8px;border-radius:6px;font:12px var(--font-sans,system-ui);z-index:60;white-space:nowrap}
+@media (max-width:600px){.e1,.e1.fx{grid-template-columns:1fr 1fr}.e1 .fld{grid-column:1/-1}.e2{grid-template-columns:1fr 1fr}.vrow{grid-template-columns:1fr 76px}.vrow .hide{display:none}.tl{grid-template-columns:76px 1fr auto}.side{width:150px}}
+@page{margin:14mm}
+@media print{html,body{background:#fff!important}body.printing{padding:0!important;margin:0}body.printing>*:not(#printroot){display:none!important}body.printing #printroot{display:block;font:12.5px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+  #printroot .sheet{max-width:none;border:0;box-shadow:none;border-radius:0;padding:0}#printroot table{width:100%;border-collapse:collapse}#printroot th{text-align:left;font-weight:500;font-size:12px;padding:6px 8px;border-bottom:1px solid #dedcd4;white-space:nowrap}#printroot td{padding:7px 8px;border-bottom:1px solid #eceae3;vertical-align:top}#printroot th.r,#printroot .r{text-align:right}#printroot .num{font-variant-numeric:tabular-nums}
+  #printroot .sheet-r{break-before:page;margin-top:0;border-top:0;padding-top:0}#printroot .rimgs img{max-height:8.4in}}
+</style>
+</head>
+<body>
+<div id="sw"></div>
+<div class="stage"><div class="win" id="win"></div><div id="toast" hidden></div></div>
+<input type="file" id="fin" accept="image/*,application/pdf" multiple hidden>
+<div id="printroot"></div>
+<div id="tip" hidden></div>
+<script>
+const root = document.documentElement, params = new URLSearchParams(location.search);
+if (!getComputedStyle(root).getPropertyValue('--background').trim()) root.classList.add('standalone');
+const STANDALONE = root.classList.contains('standalone');
+if (params.get('shot')) root.classList.add('shot');
+
+// ---------- sample data (in memory only) ----------
+const TODAY = '2026-11-21';
+const DBS = {
+  full: {
+    vehicles: [
+      {id:'v1',year:2014,make:'Honda',model:'Accord',owner:'Marcus',plate:'KLM-4821',vin:'1HGCR2F3XEA104922',miles:128400},
+      {id:'v3',year:2008,make:'Toyota',model:'Tacoma',owner:'Marcus',plate:'8XJ-2204',vin:'5TETX22N58Z512644',miles:211000},
+      {id:'v2',year:2019,make:'Ford',model:'F-150',owner:'Dee',plate:'TRK-9017',vin:'1FTEW1EP5KFA33871',miles:76200},
+      {id:'v4',year:2016,make:'BMW',model:'328i',owner:'Tasha',plate:'BMR-3305',vin:'WBA8E9G50GNT41267',miles:94050},
+      {id:'v5',year:2011,make:'Jeep',model:'Wrangler',owner:'Rob',plate:'JPR-7730',vin:'1J4AA2D17BL553108',miles:145600},
+    ],
+    jobs: [
+      {date:'2026-03-30',v:'v4',miles:86900,items:['oil'],spent:46,charged:95},
+      {date:'2026-04-18',v:'v5',miles:139400,items:['rot','diag'],spent:0,charged:90},
+      {date:'2026-05-09',v:'v2',miles:67800,items:['oil'],spent:40,charged:85},
+      {date:'2026-05-23',v:'v1',miles:121700,items:['batt'],spent:150,charged:210},
+      {date:'2026-06-12',v:'v3',miles:207500,items:['belt'],spent:35,charged:140},
+      {date:'2026-06-27',v:'v5',miles:141100,items:['oil'],spent:42,charged:85},
+      {date:'2026-07-08',v:'v4',miles:89600,items:['pads'],spent:82,charged:220},
+      {date:'2026-07-21',v:'v2',miles:70100,items:['cool'],spent:30,charged:120},
+      {date:'2026-08-04',v:'v1',miles:124900,items:['oil'],spent:38,charged:85},
+      {date:'2026-08-11',v:'v2',miles:71300,items:['rotors'],spent:165,charged:380},
+      {date:'2026-08-19',v:'v3',miles:209800,items:['oil','rot'],spent:38,charged:115},
+      {date:'2026-08-27',v:'v4',miles:91200,items:['diag','plugs'],spent:52,charged:220,note:'Misfire on cylinder 3'},
+      {date:'2026-09-06',v:'v5',miles:143000,items:['batt'],spent:150,charged:210},
+      {date:'2026-09-14',v:'v2',miles:72900,items:['oil','rot'],spent:44,charged:115},
+      {date:'2026-09-22',v:'v1',miles:126100,items:['pads'],spent:70,charged:220},
+      {date:'2026-09-29',v:'v4',miles:92400,items:['cool'],spent:30,charged:120},
+      {date:'2026-10-05',v:'v5',miles:144200,items:['belt','diag'],spent:35,charged:200,note:'Belt squeal on cold start'},
+      {date:'2026-10-13',v:'v3',miles:211000,items:['plugs'],spent:48,charged:160},
+      {date:'2026-10-20',v:'v4',miles:93300,items:['alt'],spent:228,charged:420,note:'Reman unit, core returned'},
+      {date:'2026-10-28',v:'v1',miles:128400,items:['oil','rot'],spent:38,charged:115},
+      {date:'2026-11-03',v:'v2',miles:76200,items:['batt'],spent:150,charged:210},
+      {date:'2026-11-10',v:'v5',miles:145600,items:['oil'],spent:42,charged:85},
+      {date:'2026-11-17',v:'v4',miles:94050,items:['rotors'],spent:180,charged:380},
+    ],
+    catalog: [
+      {id:'oil',name:'Oil change',price:85,parts:38,months:6},
+      {id:'rot',name:'Tire rotation',price:30,parts:0,months:6},
+      {id:'pads',name:'Brake pads, front',price:220,parts:70},
+      {id:'rotors',name:'Pads + rotors, front',price:380,parts:165},
+      {id:'batt',name:'Battery',price:210,parts:150},
+      {id:'plugs',name:'Spark plugs',price:160,parts:48},
+      {id:'cool',name:'Coolant flush',price:120,parts:30,months:24},
+      {id:'diag',name:'Diagnostic',price:60,parts:0},
+      {id:'belt',name:'Serpentine belt',price:140,parts:35},
+      {id:'alt',name:'Alternator',price:420,parts:210},
+    ],
+  },
+  empty: {vehicles: [], jobs: [], catalog: []},
+};
+// sample receipts, drawn as images so the prototype has some from the start
+const PARTS = {oil:['5W-30 full synthetic, 5 qt','Oil filter'], pads:['Ceramic brake pads, front'], rotors:['Brake rotor, front, x2','Ceramic brake pads, front'], batt:['Battery, group 35'], plugs:['Iridium spark plug, x4'], cool:['Coolant 50/50, 1 gal, x2'], belt:['Serpentine belt'], alt:['Alternator, reman']};
+function sampleReceipt(date, parts, total, no) {
+  const sub = total / 1.07, w = parts.reduce((a, x) => a + x[1], 0) || 1, f = n => n.toFixed(2);
+  const rows = [...parts.map(([n, x]) => [n, f(sub * x / w)]), null, ['Subtotal', f(sub)], ['Tax 7%', f(total - sub)], ['TOTAL', f(total)]];
+  const h = 176 + rows.length * 20; let y = 108;
+  const body = rows.map(r => { y += 20; return r ? `<text x="20" y="${y}"${r[0]==='TOTAL'?' font-weight="700" font-size="13"':''}>${r[0]}</text><text x="280" y="${y}" text-anchor="end"${r[0]==='TOTAL'?' font-weight="700" font-size="13"':''}>${r[1]}</text>` : `<line x1="20" x2="280" y1="${y-5}" y2="${y-5}" stroke="#999" stroke-dasharray="3 3"/>`; }).join('');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="${h}" viewBox="0 0 300 ${h}" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="11" fill="#222"><rect width="300" height="${h}" fill="#fbfaf6"/><text x="150" y="36" text-anchor="middle" font-size="15" font-weight="700">SAMPLE AUTO PARTS</text><text x="150" y="54" text-anchor="middle">Made-up receipt for the prototype</text><text x="20" y="86">${date}</text><text x="280" y="86" text-anchor="end">No. ${no}</text><line x1="20" x2="280" y1="98" y2="98" stroke="#999" stroke-dasharray="3 3"/>${body}<text x="150" y="${h-22}" text-anchor="middle">Paid by card ending 0000</text></svg>`;
+  return {name:`receipt-${date}.jpg`, kind:'img', url:'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)};
+}
+DBS.full.jobs.forEach((j, n) => { if (j.spent < 70) return;
+  const cat = DBS.full.catalog, parts = j.items.map(i => cat.find(c => c.id === i)).filter(c => c.parts).flatMap(c => PARTS[c.id].map((p, k, a) => [p, c.parts / a.length]));
+  if (j.items.includes('alt')) { const core = sampleReceipt(j.date, [['Core charge refund', 1]], -40, 4170 + n * 13); core.name = `core-refund-${j.date}.jpg`; j.receipts = [sampleReceipt(j.date, [['Alternator, reman', 213], ['Core charge', 37.4]], j.spent + 40, 4100 + n * 13), core]; }
+  else j.receipts = [sampleReceipt(j.date, parts, j.spent, 4100 + n * 13)]; });
+let DB = DBS.full;
+
+// ---------- helpers ----------
+const V = id => DB.vehicles.find(v => v.id === id);
+const C = id => DB.catalog.find(c => c.id === id);
+const name = v => [v.year, v.make, v.model].filter(Boolean).join(' ');
+const money = n => (n < 0 ? '−' : '') + '$' + Math.abs(Math.round(n)).toLocaleString('en-US');
+const signed = n => (n > 0 ? '+' : '') + money(n);
+const num = n => Number(n).toLocaleString('en-US');
+const dt = (iso, o) => new Date(iso + 'T12:00:00').toLocaleDateString('en-US', o || {month:'short',day:'numeric'});
+const dfull = iso => dt(iso, {month:'short',day:'numeric',year:'numeric'});
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const work = j => j.items.map(i => C(i).name).join(', ');
+const sorted = (list, dir = -1) => [...list].sort((a, b) => a.date < b.date ? -dir : a.date > b.date ? dir : 0);
+const jobsOf = id => DB.jobs.filter(j => j.v === id);
+const totals = list => { const spent = list.reduce((s, j) => s + j.spent, 0), charged = list.reduce((s, j) => s + j.charged, 0); return {spent, charged, profit: charged - spent}; };
+const months = list => { const m = {}; list.forEach(j => (m[j.date.slice(0,7)] ??= []).push(j)); return Object.keys(m).sort().map(k => ({key:k, label:dt(k+'-01',{month:'short'}), long:dt(k+'-01',{month:'long',year:'numeric'}), jobs:m[k], ...totals(m[k])})); };
+const tile = (k, v) => `<div class="tile"><div class="k">${k}</div><div class="v">${v}</div></div>`;
+const byOwner = list => { const g = {}; (list || DB.vehicles).forEach(v => (g[v.owner] ??= []).push(v)); return Object.entries(g); };
+const monthsSince = iso => Math.floor((new Date(TODAY) - new Date(iso)) / (30.44 * 864e5));
+const due = v => DB.catalog.filter(c => c.months).map(c => { const last = sorted(jobsOf(v.id)).find(j => j.items.includes(c.id)); if (!last) return null; const m = monthsSince(last.date); return m >= c.months ? {c, m} : null; }).filter(Boolean);
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const rcs = j => j.receipts || [];
+const thumb = r => r.kind === 'pdf' ? '<span class="pdf">PDF</span>' : `<img src="${r.url}" alt="">`;
+const rcBtn = j => { const n = rcs(j).length; return `<button class="rc ${n?'':'none'}" data-act="rc.open" data-arg="${DB.jobs.indexOf(j)}" data-tip="${n ? 'View, add or remove receipts' : 'Attach a photo or PDF of the receipt'}">${n ? plural(n, 'receipt') : '+ Add'}</button>`; };
+const listFor = t => t === 'draft' ? S.draft.receipts : (DB.jobs[+t].receipts ??= []);
+const matchV = (v, q) => !q || `${name(v)} ${v.owner} ${v.plate}`.toLowerCase().includes(q);
+
+// ---------- state ----------
+const DIRS = [
+  {key:'A', name:'Logbook', bet:'start from the list of jobs', home:'jobs'},
+  {key:'B', name:'Garage', bet:'start from the cars', home:'vehicles'},
+  {key:'C', name:'Workbench', bet:'cars and jobs on one screen', home:'bench'},
+];
+const newDraft = (date, vid) => ({vehicleId: vid || '', date: date || TODAY, miles:'', items:[], spent:'', charged:'', note:'', receipts:[], touched:{}});
+const S = {dir:(params.get('d') || 'C').toUpperCase(), tab:'jobs', vehicle:null, report:false, customerCopy:false, q:'', vq:'', draft:newDraft(), nv:null, ns:{name:'',price:'',parts:'',months:''}, flash:null, modal:false, empty:false, rj:null, rv:null, rcOn:{mine:true, cust:false}};
+if (!DIRS.some(d => d.key === S.dir)) S.dir = 'C';
+S.tab = DIRS.find(d => d.key === S.dir).home;
+const fixedVehicle = () => S.dir !== 'A' && S.vehicle && !S.modal;
+
+function recalc() {
+  const D = S.draft, its = D.items.map(C), sum = f => its.reduce((s, c) => s + (c[f] || 0), 0);
+  if (!D.touched.spent) D.spent = its.length ? (sum('parts') || '') : '';
+  if (!D.touched.charged) D.charged = its.length ? (sum('price') || '') : '';
+}
+function save() {
+  const D = S.draft;
+  if (!D.vehicleId || !D.items.length) { toast('Pick a vehicle and at least one service'); return false; }
+  const v = V(D.vehicleId), miles = parseInt(String(D.miles).replace(/\D/g, '')) || v.miles || 0;
+  const job = {date: D.date || TODAY, v: v.id, miles, items:[...D.items], spent:+D.spent || 0, charged:+D.charged || 0, note:D.note, receipts:[...D.receipts]};
+  DB.jobs.push(job); if (miles > (v.miles || 0)) v.miles = miles;
+  const fresh = job.items.map(C).filter(c => c.isNew);
+  if (fresh.length === 1 && job.items.length === 1) { fresh[0].price = job.charged; fresh[0].parts = job.spent; }
+  fresh.forEach(c => delete c.isNew);
+  S.flash = job; S.draft = newDraft(D.date, fixedVehicle() ? v.id : '');
+  toast(`Saved: ${v.model}, ${work(job)}${fresh.length ? '. Added to your price list' : ''}`);
+  return true;
+}
+let toastT;
+function toast(msg) { const t = document.getElementById('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 2800); }
+
+// ---------- shared: the job form ----------
+function entryForm(fixed) {
+  const D = S.draft, v = V(D.vehicleId);
+  return `<div class="entry" id="entry">
+    <div class="e1 ${fixed?'fx':''}">
+      <label>Date<input type="date" data-bind="date" value="${D.date}"></label>
+      ${fixed ? '' : `<label>Vehicle<select data-bind="vehicleId"><option value="">Choose…</option>${byOwner().map(([o, vs]) => `<optgroup label="${esc(o)}">${vs.map(x => `<option value="${x.id}" ${x.id===D.vehicleId?'selected':''}>${esc(name(x))}</option>`).join('')}</optgroup>`).join('')}<option value="__new">+ New vehicle…</option></select></label>`}
+      <div class="fld">What did you do?<div class="tok">${D.items.map(i => `<span class="chip sel">${esc(C(i).name)}<button data-act="svc.remove" data-arg="${i}" aria-label="Remove ${esc(C(i).name)}">×</button></span>`).join('')}<input data-svc list="svc-list" aria-label="Add a service" placeholder="${D.items.length ? 'Add another…' : DB.catalog.length ? 'Type a service, like oil' : 'Type your first service, then Enter'}"><datalist id="svc-list">${DB.catalog.filter(c => !D.items.includes(c.id)).map(c => `<option value="${esc(c.name)}">`).join('')}</datalist></div></div>
+    </div>
+    <div class="e2">
+      <label>Odometer<input inputmode="numeric" data-bind="miles" value="${esc(D.miles)}" placeholder="${v && v.miles ? num(v.miles) : ''}"></label>
+      <label>I spent ($)<input inputmode="decimal" data-bind="spent" value="${D.spent}"></label>
+      <label>I charged ($)<input inputmode="decimal" data-bind="charged" value="${D.charged}"></label>
+      <label>Note<input data-bind="note" value="${esc(D.note)}" placeholder="Optional"></label>
+      <button class="btn pri" data-act="job.add" data-tip="Or press Enter">Add job</button>
+    </div>
+    <div class="e3"><button class="btn" data-act="rc.pick" data-arg="draft">+ Receipt</button>${D.receipts.length ? D.receipts.map((r, i) => `<span class="fchip">${thumb(r)}<span>${esc(r.name)}</span><button data-act="rc.drop" data-arg="draft:${i}" aria-label="Remove ${esc(r.name)}">×</button></span>`).join('') : '<span>Photo or PDF of what you paid for parts. Optional. Drag files here, or add them to the job later.</span>'}</div></div>`;
+}
+function ledgerHTML() {
+  const q = S.q.trim().toLowerCase();
+  if (!DB.jobs.length) return `<div class="empty"><b>No jobs yet</b><div class="dim" style="margin-top:4px">Add the first one above. New vehicles and new services are created as you type them.</div></div>`;
+  const list = sorted(DB.jobs).filter(j => { if (!q) return true; const v = V(j.v); return `${name(v)} ${v.owner} ${work(j)} ${j.note||''}`.toLowerCase().includes(q); });
+  if (!list.length) return `<div class="empty dim">Nothing matches "${esc(S.q)}".</div>`;
+  const byMonth = Object.fromEntries(months(list).map(m => [m.key, m])), t = totals(list);
+  let lastKey = '', rows = '';
+  list.forEach(j => { const k = j.date.slice(0,7), v = V(j.v);
+    if (k !== lastKey) { const m = byMonth[k]; lastKey = k; rows += `<tr class="mrow"><td colspan="5">${m.long} · ${plural(m.jobs.length, 'job')}</td><td class="r num">${money(m.spent)}</td><td class="r num">${money(m.charged)}</td><td class="r num">${signed(m.profit)}</td></tr>`; }
+    rows += `<tr class="${j===S.flash?'new':''}"><td style="white-space:nowrap">${dt(j.date)}</td><td><button class="link strong" data-act="v.open" data-arg="${v.id}">${esc(v.model)}</button> <span class="dim">· ${esc(v.owner)}</span></td><td>${esc(work(j))}${j.note?`<div class="dim sm">${esc(j.note)}</div>`:''}</td><td>${rcBtn(j)}</td><td class="r num dim">${num(j.miles)}</td><td class="r num">${money(j.spent)}</td><td class="r num">${money(j.charged)}</td><td class="r num"><b>${signed(j.charged - j.spent)}</b></td></tr>`; });
+  return `<div class="b-table" data-keep="ledger"><table><thead><tr><th>Date</th><th>Vehicle</th><th>Work done</th><th>Receipts</th><th class="r">Miles</th><th class="r">Spent</th><th class="r">Charged</th><th class="r">Profit</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="b-foot num"><span class="dim grow" style="font-weight:400">${q ? 'Filtered' : 'All jobs'} · ${list.length}</span><span><span>Spent</span>${money(t.spent)}</span><span><span>Charged</span>${money(t.charged)}</span><span><span>Profit</span>${signed(t.profit)}</span></div>`;
+}
+const allJobs = () => `${entryForm(false)}<div class="lbar"><input type="search" data-filter placeholder="Filter by car, customer or service" value="${esc(S.q)}" aria-label="Filter jobs"></div><div class="ledger" id="ledger">${ledgerHTML()}</div>`;
+const dueTags = (d, long) => d.map(x => `<span class="tag">Due: ${esc(x.c.name.toLowerCase())}, ${long ? 'last done ' : ''}${x.m} ${long ? 'months' : 'mo'} ago</span>`).join('');
+const noVehicles = () => `<div class="empty"><b>No vehicles yet</b><div class="dim" style="margin:4px 0 14px">A vehicle is four fields: year, make, model and whose it is.</div><button class="btn pri" data-act="nv.open">+ New vehicle</button></div>`;
+
+// ---------- A: vehicles as a list grouped by customer ----------
+function vehiclesList() {
+  if (!DB.vehicles.length) return noVehicles();
+  const groups = byOwner();
+  return `<div class="row" style="margin-bottom:10px"><div class="grow dim">${plural(DB.vehicles.length, 'vehicle')} · ${plural(groups.length, 'customer')}</div><button class="btn" data-act="nv.open">+ New vehicle</button></div>
+    ${groups.map(([o, vs]) => { const t = totals(vs.flatMap(v => jobsOf(v.id)));
+      return `<div class="cust"><div class="cust-h"><b>${esc(o)}</b><span class="dim num">${signed(t.profit)} profit</span></div>${vs.map(v => { const js = sorted(jobsOf(v.id)), x = totals(js), last = js[0], d = due(v);
+        return `<button class="vrow" data-act="v.open" data-arg="${v.id}"><span><b>${esc(name(v))}</b><div class="dim sm">${[esc(v.plate), v.miles ? num(v.miles) + ' mi' : ''].filter(Boolean).join(' · ')}</div></span>
+          <span class="hide">${last ? `<span class="dim">${dt(last.date)}</span> · ${esc(work(last))}` : '<span class="dim">No jobs yet</span>'}${d.length ? `<div>${dueTags(d)}</div>` : ''}</span>
+          <span class="r dim num hide">${plural(js.length, 'job')}</span><span class="r num"><b>${signed(x.profit)}</b></span></button>`; }).join('')}</div>`; }).join('')}`;
+}
+
+// ---------- B: vehicles as cards, with what is due on top ----------
+function cardsHTML() {
+  const q = S.vq.trim().toLowerCase(), list = DB.vehicles.filter(v => matchV(v, q));
+  if (!list.length) return `<div class="dim">Nothing matches "${esc(S.vq)}".</div>`;
+  return list.map(v => { const js = sorted(jobsOf(v.id)), t = totals(js), last = js[0], d = due(v);
+    return `<button class="vcard" data-act="v.open" data-arg="${v.id}"><h3>${esc(name(v))}</h3><span class="dim">${[esc(v.owner), esc(v.plate)].filter(Boolean).join(' · ')}</span>
+      <span class="last">${last ? `<span class="dim">${dt(last.date)}</span> · ${esc(work(last))}` : '<span class="dim">No jobs yet</span>'}</span>${d.length ? `<span>${dueTags(d)}</span>` : ''}
+      <span class="vfoot num"><span class="dim">${plural(js.length, 'job')}</span><span><b>${signed(t.profit)}</b> profit</span></span></button>`; }).join('');
+}
+function garageHome() {
+  if (!DB.vehicles.length) return noVehicles();
+  const dues = DB.vehicles.map(v => [v, due(v)]).filter(([, d]) => d.length);
+  return `<div class="row" style="margin-bottom:14px"><input type="search" data-vq placeholder="Find a car or customer" style="max-width:320px" value="${esc(S.vq)}" aria-label="Find a car or customer"><span class="grow"></span><button class="btn" data-act="nv.open">+ New vehicle</button></div>
+    ${dues.length ? `<h4 style="margin-top:0">Due for a visit</h4><div class="dues">${dues.map(([v, d]) => `<button class="due" data-act="v.open" data-arg="${v.id}"><b>${esc(name(v))}</b> <span class="dim">· ${esc(v.owner)}</span><div class="sm dim">${d.map(x => `${esc(x.c.name)}, ${x.m} months ago`).join(' · ')}</div></button>`).join('')}</div><h4>All vehicles</h4>` : ''}
+    <div class="grid" id="vgrid">${cardsHTML()}</div>`;
+}
+
+// ---------- A and B: one vehicle ----------
+function vehiclePage(v) {
+  const js = sorted(jobsOf(v.id)), t = totals(js), d = due(v), inline = S.dir === 'B';
+  return `<button class="link" data-act="v.back">← Vehicles</button>
+    <div class="vhead"><div><h2>${esc(name(v))}</h2><div class="dim">${[esc(v.owner), esc(v.plate), v.miles ? num(v.miles) + ' mi' : ''].filter(Boolean).join(' · ')}</div></div>
+      <div class="row"><button class="btn" data-act="v.report">Report</button>${inline ? '' : `<button class="btn pri" data-act="job.for" data-arg="${v.id}">+ Log a job</button>`}</div></div>
+    <div class="tiles">${tile('Charged', money(t.charged)) + tile('Spent', money(t.spent)) + tile('Profit', signed(t.profit))}</div>
+    ${d.length ? `<div>${dueTags(d, true)}</div>` : ''}
+    ${inline ? `<h4>Add a job to this car</h4><div class="inline" style="margin-top:0">${entryForm(true)}</div>` : ''}
+    <h4>Service history</h4>
+    ${js.length ? js.map(j => `<div class="tl"><div><b>${dfull(j.date)}</b><div class="dim sm num">${num(j.miles)} mi</div></div>
+      <div>${j.items.map(i => `<span class="chip">${esc(C(i).name)}</span>`).join('')}${rcBtn(j)}${j.note?`<div class="dim sm">${esc(j.note)}</div>`:''}</div>
+      <div class="r num"><b>${money(j.charged)}</b><div class="dim sm">spent ${money(j.spent)}</div></div></div>`).join('') : '<div class="dim">Nothing logged for this vehicle yet.</div>'}`;
+}
+function reportView(id) {
+  const v = V(id), js = sorted(jobsOf(id), 1), t = totals(js), mine = !S.customerCopy;
+  const withR = js.filter(j => rcs(j).length), nR = withR.reduce((a, j) => a + rcs(j).length, 0), on = S.rcOn[mine ? 'mine' : 'cust'];
+  return `<div class="rbar"><button class="link" data-act="v.back">← Back</button><span class="grow"></span>
+    <button class="btn ${mine?'on':''}" data-act="copy" data-arg="" aria-pressed="${mine}">My copy</button><button class="btn ${mine?'':'on'}" data-act="copy" data-arg="1" aria-pressed="${!mine}" data-tip="Hides what you spent and your profit">Customer copy</button>
+    <button class="btn ${on?'on':''}" data-act="rc.toggle" aria-pressed="${on}" data-tip="${on ? 'Receipts print after the table. Click to leave them out' : 'Add the receipts after the table'}">${on ? '✓ ' : ''}Include receipts (${nR})</button>
+    <button class="btn pri" data-act="print">Print / Save PDF</button></div>
+  <div class="sheet">
+    <div class="sheet-h"><div><div class="sheet-t">Service report</div><div class="sheet-s">${esc(name(v))}</div></div>
+      <div class="r" style="color:#6b6a65">Prepared ${dfull(TODAY)}${v.miles ? `<br>Odometer ${num(v.miles)} mi` : ''}</div></div>
+    <div class="sheet-info"><span>Owner <b>${esc(v.owner)}</b></span>${v.plate?`<span>Plate <b>${esc(v.plate)}</b></span>`:''}${v.vin?`<span>VIN <b>${esc(v.vin)}</b></span>`:''}</div>
+    <table><thead><tr><th>Date</th><th class="r">Odometer</th><th>Work performed</th>${mine?'<th class="r">Spent</th>':''}<th class="r">Charged</th>${mine?'<th class="r">Profit</th>':''}</tr></thead>
+    <tbody>${js.map(j => `<tr><td style="white-space:nowrap">${dfull(j.date)}</td><td class="r num">${num(j.miles)}</td><td>${esc(work(j))}${j.note?`<div style="color:#6b6a65">${esc(j.note)}</div>`:''}</td>${mine?`<td class="r num">${money(j.spent)}</td>`:''}<td class="r num">${money(j.charged)}</td>${mine?`<td class="r num">${signed(j.charged - j.spent)}</td>`:''}</tr>`).join('')}</tbody>
+    <tfoot><tr><td>Total</td><td></td><td></td>${mine?`<td class="r num">${money(t.spent)}</td>`:''}<td class="r num">${money(t.charged)}</td>${mine?`<td class="r num">${signed(t.profit)}</td>`:''}</tr></tfoot></table>
+    <div class="sheet-f">${plural(js.length, 'visit')}${js.length?`, ${dt(js[0].date,{month:'short',year:'numeric'})} to ${dt(js[js.length-1].date,{month:'short',year:'numeric'})}`:''}${on && nR ? `. ${plural(nR, 'receipt')} attached.` : ''}</div>
+    ${on ? `<div class="sheet-r"><div class="sheet-t">Receipts</div>${withR.length ? withR.map(j => `<div class="rjob"><div class="rh">${dfull(j.date)} · ${esc(work(j))}${mine ? ` <span>· spent ${money(j.spent)}</span>` : ''}</div><div class="rimgs">${rcs(j).map(r => r.kind === 'pdf' ? `<div class="rpdf"><b>${esc(r.name)}</b>PDF receipt. The real version prints its pages here. This prototype only shows the file name.</div>` : `<img src="${r.url}" alt="${esc(r.name)}">`).join('')}</div></div>`).join('') : `<div style="color:#6b6a65;margin-top:8px">No receipts are attached to this car's jobs yet.</div>`}</div>` : ''}
+  </div>`;
+}
+
+// ---------- C: cars on the left, the selected car on the right ----------
+function sideList() {
+  const q = S.vq.trim().toLowerCase(), list = DB.vehicles.filter(v => matchV(v, q));
+  return `<button class="srow ${S.vehicle?'':'on'}" data-act="v.open" data-arg=""><span>All jobs</span><span class="dim num">${DB.jobs.length}</span></button>
+    ${byOwner(list).map(([o, vs]) => `<div class="sgrp">${esc(o)}</div>${vs.map(v => `<button class="srow ${S.vehicle===v.id?'on':''}" data-act="v.open" data-arg="${v.id}"><span>${esc(name(v))}</span>${due(v).length ? '<span class="tag">due</span>' : ''}</button>`).join('')}`).join('')}
+    ${q && !list.length ? `<div class="dim" style="padding:8px">Nothing matches.</div>` : ''}`;
+}
+function benchView() {
+  const v = S.vehicle && V(S.vehicle);
+  let pane;
+  if (v && S.report) pane = `<div class="body" data-keep="r-${v.id}">${reportView(v.id)}</div>`;
+  else if (v) { const js = sorted(jobsOf(v.id)), t = totals(js), d = due(v);
+    pane = `<div class="phead"><div><h2>${esc(name(v))}</h2><div class="dim">${[esc(v.owner), esc(v.plate), v.miles ? num(v.miles) + ' mi' : ''].filter(Boolean).join(' · ')}</div>${d.length ? `<div style="margin-top:4px">${dueTags(d, true)}</div>` : ''}</div>
+        <div class="row"><span class="dim num">Charged <b style="color:var(--foreground)">${money(t.charged)}</b> · Spent <b style="color:var(--foreground)">${money(t.spent)}</b> · Profit <b style="color:var(--foreground)">${signed(t.profit)}</b></span><button class="btn" data-act="v.report">Report</button></div></div>
+      ${entryForm(true)}
+      <div class="b-table" data-keep="h-${v.id}">${js.length ? `<table><thead><tr><th>Date</th><th>Work done</th><th>Receipts</th><th class="r">Miles</th><th class="r">Spent</th><th class="r">Charged</th><th class="r">Profit</th></tr></thead><tbody>${js.map(j => `<tr class="${j===S.flash?'new':''}"><td style="white-space:nowrap">${dfull(j.date)}</td><td>${esc(work(j))}${j.note?`<div class="dim sm">${esc(j.note)}</div>`:''}</td><td>${rcBtn(j)}</td><td class="r num dim">${num(j.miles)}</td><td class="r num">${money(j.spent)}</td><td class="r num">${money(j.charged)}</td><td class="r num"><b>${signed(j.charged - j.spent)}</b></td></tr>`).join('')}</tbody></table>` : '<div class="empty dim">Nothing logged for this vehicle yet.</div>'}</div>`; }
+  else pane = allJobs();
+  return `<div class="split"><div class="side"><div class="side-s"><input type="search" data-vq placeholder="Find a car or customer" value="${esc(S.vq)}" aria-label="Find a car or customer"></div><div class="slist" id="slist">${sideList()}</div><div class="side-f"><button class="btn" data-act="nv.open">+ New vehicle</button></div></div><div class="pane">${pane}</div></div>`;
+}
+
+// ---------- Money and Prices, the same in all three ----------
+function moneyView() {
+  const t = totals(DB.jobs), ms = months(DB.jobs);
+  if (!DB.jobs.length) return `<div class="tiles" style="margin-top:0">${tile('Charged', '$0') + tile('Spent', '$0') + tile('Profit', '$0')}</div><div class="empty dim">Totals and the month-by-month chart fill in as you log jobs.</div>`;
+  const max = Math.max(...ms.map(m => Math.max(m.charged, m.spent)));
+  return `<div class="tiles" style="margin-top:0">${tile('Charged, 2026', money(t.charged)) + tile('Spent on parts, 2026', money(t.spent)) + tile('Profit, 2026', signed(t.profit))}</div>
+    <h4>By month</h4>
+    <div class="legend"><span><i style="background:var(--charged)"></i>Charged</span><span><i style="background:var(--spent)"></i>Spent</span></div>
+    <div class="bars">${ms.map(m => `<div class="mg"><div class="pair"><div class="bar ch" style="height:${Math.round(m.charged/max*146)}px" data-tip="${m.label}: charged ${money(m.charged)}"></div><div class="bar sp" style="height:${Math.round(m.spent/max*146)}px" data-tip="${m.label}: spent ${money(m.spent)}"></div></div><b>${m.label}</b><div class="dim num">${signed(m.profit)}</div></div>`).join('')}</div>
+    <h4>By vehicle</h4>
+    <table><thead><tr><th>Vehicle</th><th class="r">Jobs</th><th class="r">Spent</th><th class="r">Charged</th><th class="r">Profit</th></tr></thead><tbody>
+    ${DB.vehicles.map(v => { const js = jobsOf(v.id), x = totals(js); return `<tr><td><button class="link strong" data-act="v.open" data-arg="${v.id}">${esc(name(v))}</button> <span class="dim">· ${esc(v.owner)}</span></td><td class="r num">${js.length}</td><td class="r num">${money(x.spent)}</td><td class="r num">${money(x.charged)}</td><td class="r num"><b>${signed(x.profit)}</b></td></tr>`; }).join('')}</tbody></table>`;
+}
+function pricesView() {
+  const n = S.ns;
+  return `<div class="dim" style="margin-bottom:8px">${DB.catalog.length ? 'Your price list. Picking a service on a job fills in what you charge and what parts usually cost. A service with a reminder shows its cars as due once that many months have passed.' : 'Your price list is empty. Add services here, or type a new one while logging a job and it lands here with the price you charged.'}</div>
+    <table class="ptab"><thead><tr><th>Service</th><th class="r">I charge ($)</th><th class="r">Parts usually cost ($)</th><th class="r">Remind after (months)</th><th class="r">Margin</th></tr></thead><tbody>
+    ${DB.catalog.map(c => `<tr><td><input data-cat="${c.id}:name" value="${esc(c.name)}" aria-label="Service name"></td><td class="n"><input class="r num" inputmode="decimal" data-cat="${c.id}:price" value="${c.price}" aria-label="${esc(c.name)} price"></td><td class="n"><input class="r num" inputmode="decimal" data-cat="${c.id}:parts" value="${c.parts}" aria-label="${esc(c.name)} parts cost"></td><td class="n"><input class="r num" inputmode="numeric" data-cat="${c.id}:months" value="${c.months||''}" placeholder="none" aria-label="${esc(c.name)} reminder months"></td><td class="r num" id="m-${c.id}">${signed(c.price - c.parts)}</td></tr>`).join('')}
+    <tr><td><input data-ns="name" value="${esc(n.name)}" placeholder="New service"></td><td class="n"><input class="r num" inputmode="decimal" data-ns="price" value="${esc(n.price)}" placeholder="0"></td><td class="n"><input class="r num" inputmode="decimal" data-ns="parts" value="${esc(n.parts)}" placeholder="0"></td><td class="n"><input class="r num" inputmode="numeric" data-ns="months" value="${esc(n.months)}" placeholder="none"></td><td class="r"><button class="btn" data-act="ns.add">Add</button></td></tr>
+    </tbody></table>`;
+}
+function nvModal() {
+  const n = S.nv, owners = [...new Set(DB.vehicles.map(v => v.owner))];
+  return `<div class="scrim" data-act="nv.close"><div class="modal" data-act="noop"><h3>New vehicle</h3><div class="f">
+    <div class="f3"><label>Year<input inputmode="numeric" data-nv="year" value="${esc(n.year)}"></label><label>Make<input data-nv="make" value="${esc(n.make)}"></label><label>Model<input data-nv="model" value="${esc(n.model)}"></label></div>
+    <label>Customer<input data-nv="owner" list="owner-list" value="${esc(n.owner)}" placeholder="Whose is it?"><datalist id="owner-list">${owners.map(o => `<option value="${esc(o)}">`).join('')}</datalist></label>
+    <div class="f2"><label>Plate (optional)<input data-nv="plate" value="${esc(n.plate)}"></label><label>VIN (optional)<input data-nv="vin" value="${esc(n.vin)}"></label></div>
+    <div class="row"><span class="grow"></span><button class="btn" data-act="nv.close">Cancel</button><button class="btn pri" data-act="nv.save">Save vehicle</button></div>
+  </div></div></div>`;
+}
+
+function rcModal() {
+  const j = DB.jobs[S.rj], v = V(j.v), rs = rcs(j), big = S.rv != null && rs[S.rv];
+  return `<div class="scrim" data-act="rc.close"><div class="modal rcm" data-act="noop"><div class="row"><div class="grow"><h3>Receipts</h3><div class="dim">${dfull(j.date)} · ${esc(name(v))} · ${esc(work(j))} · spent ${money(j.spent)}</div></div><button class="btn" data-act="rc.pick" data-arg="${S.rj}">+ Add photo or PDF</button><button class="btn pri" data-act="rc.close">Done</button></div>
+    ${big ? `<div style="margin-top:12px"><button class="link" data-act="rc.view" data-arg="">← All receipts for this job</button></div><div class="rbig">${big.kind === 'pdf' ? `<embed src="${big.url}" type="application/pdf">` : `<img src="${big.url}" alt="${esc(big.name)}">`}</div>`
+    : rs.length ? `<div class="rgrid">${rs.map((r, i) => `<div class="rcard"><button class="rthumb" data-act="rc.view" data-arg="${i}" aria-label="Open ${esc(r.name)}">${thumb(r)}</button><div class="cap"><span class="grow">${esc(r.name)}</span><button class="link" data-act="rc.drop" data-arg="${S.rj}:${i}">Remove</button></div></div>`).join('')}</div>`
+    : `<div class="empty dim">No receipts on this job yet. Add a photo or a PDF, or drag files onto this window.</div>`}
+  </div></div>`;
+}
+let pickFor = 'draft';
+function addFiles(files, t) {
+  const list = listFor(t); let bad = 0, ok = 0;
+  [...files].forEach(f => { const pdf = f.type === 'application/pdf'; if (!pdf && !f.type.startsWith('image/')) { bad++; return; } list.push({name:f.name, kind: pdf ? 'pdf' : 'img', url:URL.createObjectURL(f)}); ok++; });
+  if (bad) toast('Receipts can be photos or PDFs'); else if (ok && t !== 'draft') toast(`${plural(ok, 'receipt')} added`);
+  render();
+}
+let printed = '';
+function fillPrint() { const sh = win.querySelector('.sheet'), h = sh ? sh.outerHTML : ''; if (h !== printed) { printed = h; document.getElementById('printroot').innerHTML = h; } document.body.classList.toggle('printing', !!sh); }
+
+// ---------- shell ----------
+function view() {
+  const d = S.dir, dueN = DB.vehicles.filter(v => due(v).length).length;
+  const tabs = d === 'A' ? [['jobs','Jobs'],['vehicles','Vehicles'],['money','Money'],['prices','Prices']] : d === 'B' ? [['vehicles','Vehicles'],['money','Money'],['prices','Prices']] : [['bench','Cars & jobs'],['money','Money'],['prices','Prices']];
+  const body = (h, k) => `<div class="body" data-keep="${k}">${h}</div>`;
+  const main = S.tab === 'money' ? body(moneyView(), 'money') : S.tab === 'prices' ? body(pricesView(), 'prices')
+    : d === 'C' ? benchView()
+    : S.vehicle && S.report ? body(reportView(S.vehicle), 'r-' + S.vehicle)
+    : S.vehicle ? body(vehiclePage(V(S.vehicle)), 'v-' + S.vehicle)
+    : S.tab === 'jobs' ? allJobs()
+    : body(d === 'A' ? vehiclesList() : garageHome(), 'vehicles');
+  return `<div class="top"><span class="brand">Garage</span><div class="tabs">${tabs.map(([k,l]) => `<button class="tab ${S.tab===k?'on':''}" data-act="tab" data-arg="${k}">${l}${(k==='vehicles' || k==='bench') && dueN ? `<small>${dueN} due</small>` : ''}</button>`).join('')}</div>${d === 'B' ? '<button class="btn pri" data-act="log.open">+ Log a job</button>' : ''}</div>${main}
+    ${S.modal ? `<div class="scrim" data-act="log.close"><div class="modal wide" data-act="noop"><div class="mh"><h3 class="grow">Log a job</h3><button class="link" data-act="log.close">Close</button></div>${entryForm(false)}</div></div>` : ''}${S.nv ? nvModal() : ''}${S.rj != null ? rcModal() : ''}`;
+}
+
+const act = {
+  noop() { return false; },
+  print() { fillPrint(); window.print(); return false; },
+  'rc.open'(i) { S.rj = +i; S.rv = null; },
+  'rc.close'() { S.rj = null; S.rv = null; },
+  'rc.view'(i) { S.rv = i === '' || i == null ? null : +i; },
+  'rc.pick'(t) { pickFor = t; document.getElementById('fin').click(); return false; },
+  'rc.drop'(a) { const [t, i] = a.split(':'); listFor(t).splice(+i, 1); S.rv = null; },
+  'rc.toggle'() { const k = S.customerCopy ? 'cust' : 'mine'; S.rcOn[k] = !S.rcOn[k]; },
+  dir(k) { S.rj = S.rv = null; S.dir = k; S.tab = DIRS.find(d => d.key === k).home; S.vehicle = null; S.report = false; S.modal = false; S.q = S.vq = ''; S.draft = newDraft(); },
+  prev() { step(-1); }, next() { step(1); },
+  empty() { S.empty = !S.empty; DB = S.empty ? DBS.empty : DBS.full; S.rj = S.rv = null; S.vehicle = null; S.report = false; S.modal = false; S.q = S.vq = ''; S.draft = newDraft(); S.tab = DIRS.find(d => d.key === S.dir).home; },
+  tab(t) { S.tab = t; if (S.dir !== 'C') { S.vehicle = null; S.report = false; S.draft.vehicleId = ''; } },
+  copy(x) { S.customerCopy = !!x; },
+  'v.open'(id) { S.report = false; S.tab = S.dir === 'C' ? 'bench' : 'vehicles';
+    if (!id) { S.vehicle = null; S.draft = newDraft(S.draft.date); } else { S.vehicle = id; if (S.dir !== 'A') S.draft = newDraft(S.draft.date, id); } },
+  'v.back'() { if (S.report) S.report = false; else { S.vehicle = null; S.draft.vehicleId = ''; } },
+  'v.report'() { S.report = true; },
+  'log.open'() { S.draft = newDraft(); S.modal = true; return '[data-bind="vehicleId"]'; },
+  'log.close'() { S.modal = false; S.draft = newDraft(S.draft.date, fixedVehicle() ? S.vehicle : ''); },
+  'job.add'() { const fx = fixedVehicle(); if (!save()) return false; if (S.modal) { S.modal = false; return; } return fx ? '[data-svc]' : '[data-bind="vehicleId"]'; },
+  'job.for'(id) { S.vehicle = null; S.tab = 'jobs'; S.draft = newDraft(TODAY, id); return '[data-svc]'; },
+  'svc.remove'(id) { dropSvc(id); return '[data-svc]'; },
+  'nv.open'() { S.nv = {year:'', make:'', model:'', owner:'', plate:'', vin:''}; return '[data-nv="year"]'; },
+  'nv.close'() { S.nv = null; },
+  'nv.save'() { const n = S.nv; if (!n.make.trim() || !n.model.trim() || !n.owner.trim()) { toast('Make, model and customer are needed'); return false; }
+    const v = {id:'n' + Date.now(), year:parseInt(n.year) || '', make:n.make.trim(), model:n.model.trim(), owner:n.owner.trim(), plate:n.plate.trim(), vin:n.vin.trim(), miles:0};
+    DB.vehicles.push(v); S.nv = null; toast(`Added ${name(v)}`);
+    if (document.getElementById('entry') && !fixedVehicle()) { S.draft.vehicleId = v.id; return '[data-svc]'; } },
+  'ns.add'() { const n = S.ns; if (!n.name.trim()) { toast('Give the service a name'); return false; }
+    DB.catalog.push({id:'s' + Date.now(), name:n.name.trim(), price:+n.price || 0, parts:+n.parts || 0, months:+n.months || undefined}); S.ns = {name:'', price:'', parts:'', months:''}; return '[data-ns="name"]'; },
+};
+function step(d) { const i = DIRS.findIndex(x => x.key === S.dir); act.dir(DIRS[(i + d + DIRS.length) % DIRS.length].key); }
+function addSvc(id) { S.draft.items.push(id); recalc(); render('[data-svc]'); }
+function dropSvc(id) { S.draft.items = S.draft.items.filter(i => i !== id); const c = C(id); if (c && c.isNew) DB.catalog.splice(DB.catalog.indexOf(c), 1); recalc(); }
+function run(nameOf, arg) { const f = act[nameOf]; if (!f) return; const r = f(arg); if (r !== false) render(typeof r === 'string' ? r : undefined); }
+
+const win = document.getElementById('win'), sw = document.getElementById('sw');
+function render(focus) {
+  const keep = win.querySelector('[data-keep]'), key = keep && keep.dataset.keep, top = keep ? keep.scrollTop : 0;
+  win.innerHTML = view();
+  const again = win.querySelector('[data-keep]'); if (again && again.dataset.keep === key) again.scrollTop = top;
+  const cur = DIRS.find(d => d.key === S.dir);
+  sw.innerHTML = `<button data-act="prev" aria-label="Previous direction">←</button>${DIRS.map(d => `<button class="${d.key===S.dir?'on':''}" data-act="dir" data-arg="${d.key}">${d.key} · ${d.name}</button>`).join('')}<button data-act="next" aria-label="Next direction">→</button><span class="bet">${cur.bet}</span><span class="sep"></span><button class="${S.empty?'on':''}" data-act="empty" aria-pressed="${S.empty}">First run, no data</button>`;
+  try { const u = new URL(location.href); u.searchParams.set('d', S.dir); history.replaceState(null, '', u); } catch (e) {}
+  if (focus) { const el = win.querySelector(focus); if (el) el.focus(); }
+}
+document.addEventListener('click', e => { const el = e.target.closest('[data-act]'); if (el && !el.disabled) run(el.dataset.act, el.dataset.arg); });
+document.addEventListener('input', e => {
+  const t = e.target, ds = t.dataset, val = t.value;
+  if ('filter' in ds) { S.q = val; document.getElementById('ledger').innerHTML = ledgerHTML(); return; }
+  if ('vq' in ds) { S.vq = val; const g = document.getElementById('vgrid'), s = document.getElementById('slist'); if (g) g.innerHTML = cardsHTML(); if (s) s.innerHTML = sideList(); return; }
+  if ('svc' in ds) { const c = DB.catalog.find(c => c.name.toLowerCase() === val.trim().toLowerCase()); if (c && !S.draft.items.includes(c.id)) addSvc(c.id); return; }
+  if (ds.nv) { S.nv[ds.nv] = val; return; }
+  if (ds.ns) { S.ns[ds.ns] = val; return; }
+  if (ds.cat) { const [id, f] = ds.cat.split(':'), c = C(id); c[f] = f === 'name' ? val : f === 'months' ? (+val || undefined) : (+val || 0); const m = document.getElementById('m-' + id); if (m) m.textContent = signed(c.price - c.parts); return; }
+  const b = ds.bind; if (!b) return; const D = S.draft;
+  if (b === 'vehicleId' && val === '__new') { run('nv.open'); return; }
+  D[b] = val;
+  if (b === 'spent' || b === 'charged') D.touched[b] = true;
+  if (b === 'vehicleId') render(val ? '[data-svc]' : '[data-bind="vehicleId"]');
+});
+document.addEventListener('keydown', e => {
+  const t = e.target; if (!t.matches) return;
+  if (t.matches('[data-svc]')) {
+    if (e.key === 'Enter') { e.preventDefault(); const q = t.value.trim(); if (!q) { run('job.add'); return; }
+      let c = DB.catalog.find(c => !S.draft.items.includes(c.id) && c.name.toLowerCase().includes(q.toLowerCase()));
+      if (!c) { c = {id:'s' + Date.now(), name:q[0].toUpperCase() + q.slice(1), price:0, parts:0, isNew:true}; DB.catalog.push(c); toast(`New service: ${c.name}. Fill in the numbers and it joins your price list`); }
+      addSvc(c.id); }
+    else if (e.key === 'Backspace' && !t.value && S.draft.items.length) { dropSvc(S.draft.items[S.draft.items.length - 1]); render('[data-svc]'); }
+    return;
+  }
+  if (e.key === 'Enter' && t.tagName === 'INPUT') {
+    if (t.closest('#entry')) { e.preventDefault(); run('job.add'); }
+    else if (t.dataset.nv) { e.preventDefault(); run('nv.save'); }
+    else if (t.dataset.ns) { e.preventDefault(); run('ns.add'); }
+    return;
+  }
+  if (t.closest('input,textarea,select,[contenteditable]')) return;
+  if (e.key === 'ArrowLeft') { step(-1); render(); } else if (e.key === 'ArrowRight') { step(1); render(); }
+});
+document.getElementById('fin').addEventListener('change', e => { addFiles(e.target.files, pickFor); e.target.value = ''; });
+document.addEventListener('dragover', e => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
+document.addEventListener('drop', e => { if (!e.dataTransfer || !e.dataTransfer.files.length) return; e.preventDefault();
+  const t = S.rj != null ? String(S.rj) : document.getElementById('entry') ? 'draft' : null;
+  if (t == null) toast('Open a job, or the job form, to attach a receipt'); else addFiles(e.dataTransfer.files, t); });
+addEventListener('beforeprint', fillPrint);
+addEventListener('afterprint', () => document.body.classList.remove('printing'));
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.rj != null) { run(S.rv != null ? 'rc.view' : 'rc.close', ''); } });
+const tip = document.getElementById('tip');
+document.addEventListener('mousemove', e => {
+  const t = e.target.closest && e.target.closest('[data-tip]'); if (!t) { tip.hidden = true; return; }
+  tip.textContent = t.dataset.tip; tip.hidden = false; tip.style.left = (e.clientX + 12) + 'px'; tip.style.top = (e.clientY - 30) + 'px';
+});
+
+// theme: pick the validated chart steps for the surface we are on
+(function () { try { const c = document.createElement('canvas').getContext('2d'); c.fillStyle = getComputedStyle(document.body).color; c.fillRect(0,0,1,1); const [r,g,b] = c.getImageData(0,0,1,1).data; if ((r+g+b)/3 > 140) root.classList.add('dark'); } catch (e) {} })();
+if (STANDALONE) { const shot = root.classList.contains('shot'); const fit = () => root.style.setProperty('--win-h', (shot ? window.innerHeight : Math.max(640, window.innerHeight - 110)) + 'px'); fit(); addEventListener('resize', fit); }
+render();
+</script>
+</body>
+</html>
