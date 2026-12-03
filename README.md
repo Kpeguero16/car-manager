@@ -60,7 +60,7 @@ Each job also has a **customer receipt**. It shows his name, the date, the car, 
 
 He can attach **parts receipts** to a job, as photos or PDFs of what he paid for parts. They show on the job in Cars & jobs, and My records is the only printout that can include them.
 
-The service history and the customer receipt never show what he spent or his profit. Both print the job's note as he typed it.
+The service history and the customer receipt leave out the spent and profit amounts. Both print the job's note as he typed it.
 
 ## What it leaves out
 
