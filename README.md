@@ -4,18 +4,16 @@
 
 A small, self-hosted app for one mechanic who works on customers' cars. He logs each job, sees what he spent against what he charged, and prints a car's service history.
 
-**Status:** the design is settled and there is a clickable prototype. The real app is not built yet.
+The design is settled and there is a [clickable prototype](https://khalilpeguero.me/car-manager/). The real app is not built yet.
 
-**Try the prototype:** https://khalilpeguero.me/car-manager/
-
-![A car's page: the job form above that car's service history](docs/screenshots/cars-and-jobs.png)
+![The job form above a car's service history](docs/screenshots/cars-and-jobs.png)
 
 ## Why this exists
 
 The shop tools he tried are built for fleets. They come with work orders, dispatching and inventory, and he would use about a quarter of them. He asked for four things:
 
 - Track the maintenance done on each vehicle.
-- Track money: what he spent against what he charged.
+- Compare what he spent with what he charged.
 - Keep a simple list of services and prices.
 - Produce a report of the work done on a vehicle.
 
@@ -23,23 +21,21 @@ He also asked for a screen he can use without training. He called the interface 
 
 ## What it does
 
-The app has four tabs.
-
 ### Cars & jobs
 
 The cars sit in a list on the left, grouped by customer. Picking a car shows the form for adding a job and, under it, every job done on that car. "All jobs" at the top of the list shows every job on every car, grouped by month with totals.
 
 A job is a date, the services done, the odometer reading, what he spent on parts, what he charged and an optional note. He logs jobs at a computer after the work is done. The date stays filled in after each save, which helps when he enters several jobs in a row.
 
-A vehicle is a year, make, model and customer, with plate and VIN optional. There is no separate customer page.
+A vehicle needs a make, model and customer. Year, plate and VIN are optional. There is no separate customer page.
 
 ### Prices
 
 ![The price list](docs/screenshots/prices.png)
 
-Each service has a name, the price he charges, what the parts usually cost, and an optional reminder in months. Picking a service on a job fills in both amounts, and he can change them for that job.
+Each service has a name, the price he charges, what the parts usually cost, and an optional reminder in months. Picking a service on a job fills in both amounts, and several services add up. He can change either amount for that job, and the form keeps what he typed.
 
-The list starts empty. Typing a service that isn't on it while logging a job adds it. When it is the only service on that job, it takes the job's amounts.
+In the real app the list starts empty. Typing a new service on a job and pressing Enter adds it to the list. When it is the only service on that job, it takes the job's amounts. On a job with several services it starts at zero.
 
 A service with a reminder marks a car as due once that many months have passed since it was last done. Reminders go by time, not mileage.
 
@@ -58,13 +54,13 @@ He picks a car and prints one of two documents, or saves it as a PDF:
 - **Service history** is for the car's owner or a buyer. It lists the date, odometer and work done for each visit, with no money on it.
 - **My records** is for him only. It adds what he spent, what he charged and the profit, and can include his parts receipts.
 
-Each job also has a **customer receipt**. It shows his name, the date, the car, the work done and the total the customer paid.
+Each job also has a **customer receipt**. It shows his name, the date, the car, the work done and the amount he charged, printed as "Total paid".
 
 ![A customer receipt for one job](docs/screenshots/customer-receipt.png)
 
-He can attach **parts receipts** to a job, as photos or PDFs of what he paid for parts. They are for his records and appear only in My records.
+He can attach **parts receipts** to a job, as photos or PDFs of what he paid for parts. They show on the job in Cars & jobs, and My records is the only printout that can include them.
 
-Nothing the customer sees shows what he spent or his profit.
+The service history and the customer receipt never show what he spent or his profit. Both print the job's note as he typed it.
 
 ## What it leaves out
 
@@ -81,20 +77,20 @@ These are left out on purpose, so there is less to learn:
 
 ## The prototype
 
-The prototype is one HTML file on the `gh-pages` branch, served at the link above. Its data is made up and lives in the browser's memory, so it resets on reload and nothing is uploaded. It is built for a computer screen.
+The prototype is one HTML file on the `gh-pages` branch, served at the link above. Its data is made up and lives in the browser's memory, so it resets on reload and nothing is uploaded. It opens with sample cars, jobs and prices, and "First run, no data" at the bottom shows it empty. Its "today" is fixed at November 21, 2026, so the due badges don't move with the real date. It is built for a computer screen.
 
-It exists to settle the design. The real app will be written from scratch, not grown from this file.
+It exists to settle the design. The real app will be built separately, not grown from this file.
 
 ## Plan for the real app
 
-- It runs on his NAS, a Linux machine that can run Docker, and he reaches it from a browser on his home network.
+- It is hosted locally on his NAS, a Linux machine that can run Docker.
 - It sits behind a single login.
-- It is one small server that serves the pages and stores the data. It will be written in a fast, lightweight language so it stays small on the NAS. Rust, Go and C are the candidates.
-- The data is one file, plus a folder for the parts receipts. Copying both is a full backup.
+- It will be written in a fast, lightweight language. Rust, Go and C are the candidates.
+- Its data stays on the NAS.
 
 Not decided yet:
 
 - The language
-- The format of the data file
+- How the data is stored
 - How a PDF parts receipt prints inside My records. The prototype shows only its file name.
 - Whether photos from a phone are converted and shrunk on upload
