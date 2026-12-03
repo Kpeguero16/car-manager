@@ -83,15 +83,38 @@ It exists to settle the design. The real app will be built separately, not grown
 
 ## Plan for the real app
 
+Where it runs:
+
 - It is hosted locally on his NAS, a Linux machine that can run Docker. The NAS has a 64-bit x86 processor (AMD64).
-- It sits behind a single login.
-- It will be written in Go.
+- He reaches it from computers on his home network, and from elsewhere through Tailscale. It serves plain HTTP and is never put on the public internet.
+- It sits behind a single login, one password that he chooses on first run.
+- He installs and updates it himself from a written guide.
+
+How it is built:
+
+- It will be written in Go. The server renders the pages, with a little hand-written JavaScript and no framework.
 - It keeps its records in a SQLite database and the parts receipt files in a folder beside it.
 - The database file sits on the NAS's own disk, through a Docker volume. It does not go on a network share, because file locking can be unreliable there.
-- The app writes a safe copy of the database beside the receipts folder, using SQLite's backup feature. It does this every night and whenever he presses a backup button. A backup of the NAS should take that copy and the receipts folder, not the live database file. Copying the live file while the app is writing can produce a broken copy.
-- Its data stays on the NAS.
+- When he attaches a photo, the app turns it into a JPEG of at most 2000 pixels on its long side and does not keep the original. When he attaches a PDF, the app keeps it and also makes a picture of each page, so My records can print it.
+
+Backups:
+
+- The app writes a safe copy of the database beside the receipts folder, using SQLite's backup feature. It does this every night and whenever he presses a backup button, and it keeps the newest 30 copies. A backup of the NAS should take that copy and the receipts folder, not the live database file. Copying the live file while the app is writing can produce a broken copy.
+- A second button downloads one zip file with the database copy and every parts receipt, so he can keep a copy away from the NAS.
+- Apart from that download, its data stays on the NAS. The app never contacts the internet.
+
+What it changes from the prototype:
+
+- It says "vehicle" everywhere. The prototype mixes "car" and "vehicle".
+- He can edit or delete a job, and edit a vehicle.
+- He can archive a vehicle he no longer expects to see. It leaves the list and never shows as due, and its jobs still count in Money.
+- He can remove a service from the price list. A service that old jobs use is hidden, and those jobs keep it.
+- Amounts keep their cents and always show two decimals.
+- Money shows one calendar year at a time.
+- A Settings tab holds the name on the printouts, the password and the backup buttons.
+
+[GLOSSARY.md](GLOSSARY.md) defines the words the app uses. [docs/adr/](docs/adr/) records the decisions that are hard to undo.
 
 Not decided yet:
 
-- How a PDF parts receipt prints inside My records. The prototype shows only its file name.
-- Whether photos from a phone are converted and shrunk on upload
+- Which system his NAS runs. The install guide depends on it.
