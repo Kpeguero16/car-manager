@@ -87,6 +87,8 @@ It exists to settle the design. The real app will be built separately, not grown
 - It sits behind a single login.
 - It will be written in Go.
 - It keeps its records in a SQLite database and the parts receipt files in a folder beside it.
+- The database file sits on the NAS's own disk, through a Docker volume. It does not go on a network share, because file locking can be unreliable there.
+- The app writes a safe copy of the database beside the receipts folder, using SQLite's backup feature. It does this every night and whenever he presses a backup button. A backup of the NAS should take that copy and the receipts folder, not the live database file. Copying the live file while the app is writing can produce a broken copy.
 - Its data stays on the NAS.
 
 Not decided yet:
