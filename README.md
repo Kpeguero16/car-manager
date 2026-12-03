@@ -83,14 +83,13 @@ It exists to settle the design. The real app will be built separately, not grown
 
 ## Plan for the real app
 
-- It is hosted locally on his NAS, a Linux machine that can run Docker.
+- It is hosted locally on his NAS, a Linux machine that can run Docker. The NAS has an x86 processor.
 - It sits behind a single login.
-- It will be written in a fast, lightweight language. Rust, Go and C are the candidates.
+- It will be written in Go.
+- It keeps its records in a SQLite database and the parts receipt files in a folder beside it.
 - Its data stays on the NAS.
 
 Not decided yet:
 
-- The language
-- How the data is stored
 - How a PDF parts receipt prints inside My records. The prototype shows only its file name.
 - Whether photos from a phone are converted and shrunk on upload
