@@ -5,7 +5,7 @@ The words used for one mechanic's record of the work he does on his customers' v
 ## Language
 
 **Vehicle**:
-A car, truck or van that the mechanic works on. It has a make, a model and a customer.
+A motor vehicle the mechanic works on, whether a sedan, a truck or a van. It has a make, a model and a customer.
 _Avoid_: Car, auto
 
 **Customer**:
@@ -32,7 +32,7 @@ _Avoid_: Catalog, menu
 A number of months on a service. Once that long has passed since a vehicle last had the service, the vehicle is due.
 
 **Due**:
-The state of a vehicle whose reminder for some service has run out.
+The state of a vehicle that is not archived and whose reminder for some service has run out.
 _Avoid_: Overdue
 
 **Spent**:
@@ -40,7 +40,7 @@ The full amount the mechanic paid for parts on a job, sales tax included. It nev
 _Avoid_: Cost, expenses
 
 **Charged**:
-The full amount the customer paid for a job, sales tax included.
+The full amount the mechanic charged the customer for a job, sales tax included.
 _Avoid_: Price, revenue, billed
 
 **Profit**:
