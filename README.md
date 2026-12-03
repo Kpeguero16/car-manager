@@ -83,7 +83,7 @@ It exists to settle the design. The real app will be built separately, not grown
 
 ## Plan for the real app
 
-- It is hosted locally on his NAS, a Linux machine that can run Docker. The NAS has an x86 processor.
+- It is hosted locally on his NAS, a Linux machine that can run Docker. The NAS has a 64-bit x86 processor (AMD64).
 - It sits behind a single login.
 - It will be written in Go.
 - It keeps its records in a SQLite database and the parts receipt files in a folder beside it.
