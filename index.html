@@ -16,6 +16,9 @@
   price list built from scratch. Sample data lives in memory and resets on reload.
   Round 4: opens on C, and a job can carry receipts (photos or PDFs) that the
   vehicle report can include.
+  Round 5: an Export tab. A car's service history (work and mileage, no money) is
+  the default export; money and parts receipts stay on "My records". Each job can
+  print a customer receipt with the total paid.
 -->
 <style>
 *{box-sizing:border-box}
@@ -177,6 +180,18 @@ tr.new td{animation:flash 2s ease-out}
 .sheet tfoot td{font-weight:700;border-bottom:0;border-top:2px solid #1b1b1a}
 .sheet-f{margin-top:14px;color:#6b6a65;font-size:11.5px}
 
+/* export and customer receipt */
+.seg{display:flex}
+.seg .btn{border-radius:0}
+.seg .btn:first-child{border-radius:8px 0 0 8px}
+.seg .btn:last-child{border-radius:0 8px 8px 0}
+.seg .btn+.btn{margin-left:-1px}
+.btn.xs{padding:2px 9px;font-size:12px}
+.exsel{display:flex!important;align-items:center;gap:8px!important;font-size:13px!important}
+.exsel select{width:260px}
+.sheet.rcpt{max-width:520px}
+.sheet .tot td{font-size:14px}
+
 /* receipts */
 .e3{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--muted-foreground)}
 .e3 .btn{padding:4px 10px;font-size:12.5px;color:var(--foreground);background:var(--card)}
@@ -319,6 +334,8 @@ const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const rcs = j => j.receipts || [];
 const thumb = r => r.kind === 'pdf' ? '<span class="pdf">PDF</span>' : `<img src="${r.url}" alt="">`;
 const rcBtn = j => { const n = rcs(j).length; return `<button class="rc ${n?'':'none'}" data-act="rc.open" data-arg="${DB.jobs.indexOf(j)}" data-tip="${n ? 'View, add or remove receipts' : 'Attach a photo or PDF of the receipt'}">${n ? plural(n, 'receipt') : '+ Add'}</button>`; };
+const SHOP = 'David';
+const crBtn = j => `<button class="btn xs" data-act="cr.open" data-arg="${DB.jobs.indexOf(j)}" data-tip="A receipt to hand the customer, with the total paid">Customer receipt</button>`;
 const listFor = t => t === 'draft' ? S.draft.receipts : (DB.jobs[+t].receipts ??= []);
 const matchV = (v, q) => !q || `${name(v)} ${v.owner} ${v.plate}`.toLowerCase().includes(q);
 
@@ -329,7 +346,7 @@ const DIRS = [
   {key:'C', name:'Workbench', bet:'cars and jobs on one screen', home:'bench'},
 ];
 const newDraft = (date, vid) => ({vehicleId: vid || '', date: date || TODAY, miles:'', items:[], spent:'', charged:'', note:'', receipts:[], touched:{}});
-const S = {dir:(params.get('d') || 'C').toUpperCase(), tab:'jobs', vehicle:null, report:false, customerCopy:false, q:'', vq:'', draft:newDraft(), nv:null, ns:{name:'',price:'',parts:'',months:''}, flash:null, modal:false, empty:false, rj:null, rv:null, rcOn:{mine:true, cust:false}};
+const S = {dir:(params.get('d') || 'C').toUpperCase(), tab:'jobs', vehicle:null, report:false, share:true, cr:null, ex:null, q:'', vq:'', draft:newDraft(), nv:null, ns:{name:'',price:'',parts:'',months:''}, flash:null, modal:false, empty:false, rj:null, rv:null, rcOn:{mine:true}};
 if (!DIRS.some(d => d.key === S.dir)) S.dir = 'C';
 S.tab = DIRS.find(d => d.key === S.dir).home;
 const fixedVehicle = () => S.dir !== 'A' && S.vehicle && !S.modal;
@@ -371,7 +388,7 @@ function entryForm(fixed) {
       <label>Note<input data-bind="note" value="${esc(D.note)}" placeholder="Optional"></label>
       <button class="btn pri" data-act="job.add" data-tip="Or press Enter">Add job</button>
     </div>
-    <div class="e3"><button class="btn" data-act="rc.pick" data-arg="draft">+ Receipt</button>${D.receipts.length ? D.receipts.map((r, i) => `<span class="fchip">${thumb(r)}<span>${esc(r.name)}</span><button data-act="rc.drop" data-arg="draft:${i}" aria-label="Remove ${esc(r.name)}">×</button></span>`).join('') : '<span>Photo or PDF of what you paid for parts. Optional. Drag files here, or add them to the job later.</span>'}</div></div>`;
+    <div class="e3"><button class="btn" data-act="rc.pick" data-arg="draft">+ Parts receipt</button>${D.receipts.length ? D.receipts.map((r, i) => `<span class="fchip">${thumb(r)}<span>${esc(r.name)}</span><button data-act="rc.drop" data-arg="draft:${i}" aria-label="Remove ${esc(r.name)}">×</button></span>`).join('') : '<span>Photo or PDF of what you paid for parts. Optional. Drag files here, or add them to the job later.</span>'}</div></div>`;
 }
 function ledgerHTML() {
   const q = S.q.trim().toLowerCase();
@@ -381,9 +398,9 @@ function ledgerHTML() {
   const byMonth = Object.fromEntries(months(list).map(m => [m.key, m])), t = totals(list);
   let lastKey = '', rows = '';
   list.forEach(j => { const k = j.date.slice(0,7), v = V(j.v);
-    if (k !== lastKey) { const m = byMonth[k]; lastKey = k; rows += `<tr class="mrow"><td colspan="5">${m.long} · ${plural(m.jobs.length, 'job')}</td><td class="r num">${money(m.spent)}</td><td class="r num">${money(m.charged)}</td><td class="r num">${signed(m.profit)}</td></tr>`; }
-    rows += `<tr class="${j===S.flash?'new':''}"><td style="white-space:nowrap">${dt(j.date)}</td><td><button class="link strong" data-act="v.open" data-arg="${v.id}">${esc(v.model)}</button> <span class="dim">· ${esc(v.owner)}</span></td><td>${esc(work(j))}${j.note?`<div class="dim sm">${esc(j.note)}</div>`:''}</td><td>${rcBtn(j)}</td><td class="r num dim">${num(j.miles)}</td><td class="r num">${money(j.spent)}</td><td class="r num">${money(j.charged)}</td><td class="r num"><b>${signed(j.charged - j.spent)}</b></td></tr>`; });
-  return `<div class="b-table" data-keep="ledger"><table><thead><tr><th>Date</th><th>Vehicle</th><th>Work done</th><th>Receipts</th><th class="r">Miles</th><th class="r">Spent</th><th class="r">Charged</th><th class="r">Profit</th></tr></thead><tbody>${rows}</tbody></table></div>
+    if (k !== lastKey) { const m = byMonth[k]; lastKey = k; rows += `<tr class="mrow"><td colspan="4">${m.long} · ${plural(m.jobs.length, 'job')}</td><td class="r num">${money(m.spent)}</td><td class="r num">${money(m.charged)}</td><td class="r num">${signed(m.profit)}</td><td></td></tr>`; }
+    rows += `<tr class="${j===S.flash?'new':''}"><td style="white-space:nowrap">${dt(j.date)}</td><td><button class="link strong" data-act="v.open" data-arg="${v.id}">${esc(v.model)}</button> <span class="dim">· ${esc(v.owner)}</span></td><td>${esc(work(j))}${j.note?`<div class="dim sm">${esc(j.note)}</div>`:''}</td><td>${rcBtn(j)}</td><td class="r num">${money(j.spent)}</td><td class="r num">${money(j.charged)}</td><td class="r num"><b>${signed(j.charged - j.spent)}</b></td><td class="r">${crBtn(j)}</td></tr>`; });
+  return `<div class="b-table" data-keep="ledger"><table><thead><tr><th>Date</th><th>Vehicle</th><th>Work done</th><th>Parts receipts</th><th class="r">Spent</th><th class="r">Charged</th><th class="r">Profit</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
     <div class="b-foot num"><span class="dim grow" style="font-weight:400">${q ? 'Filtered' : 'All jobs'} · ${list.length}</span><span><span>Spent</span>${money(t.spent)}</span><span><span>Charged</span>${money(t.charged)}</span><span><span>Profit</span>${signed(t.profit)}</span></div>`;
 }
 const allJobs = () => `${entryForm(false)}<div class="lbar"><input type="search" data-filter placeholder="Filter by car, customer or service" value="${esc(S.q)}" aria-label="Filter jobs"></div><div class="ledger" id="ledger">${ledgerHTML()}</div>`;
@@ -424,32 +441,61 @@ function vehiclePage(v) {
   const js = sorted(jobsOf(v.id)), t = totals(js), d = due(v), inline = S.dir === 'B';
   return `<button class="link" data-act="v.back">← Vehicles</button>
     <div class="vhead"><div><h2>${esc(name(v))}</h2><div class="dim">${[esc(v.owner), esc(v.plate), v.miles ? num(v.miles) + ' mi' : ''].filter(Boolean).join(' · ')}</div></div>
-      <div class="row"><button class="btn" data-act="v.report">Report</button>${inline ? '' : `<button class="btn pri" data-act="job.for" data-arg="${v.id}">+ Log a job</button>`}</div></div>
+      <div class="row"><button class="btn" data-act="v.report" data-tip="Service history or your records, ready to print">Export</button>${inline ? '' : `<button class="btn pri" data-act="job.for" data-arg="${v.id}">+ Log a job</button>`}</div></div>
     <div class="tiles">${tile('Charged', money(t.charged)) + tile('Spent', money(t.spent)) + tile('Profit', signed(t.profit))}</div>
     ${d.length ? `<div>${dueTags(d, true)}</div>` : ''}
     ${inline ? `<h4>Add a job to this car</h4><div class="inline" style="margin-top:0">${entryForm(true)}</div>` : ''}
     <h4>Service history</h4>
     ${js.length ? js.map(j => `<div class="tl"><div><b>${dfull(j.date)}</b><div class="dim sm num">${num(j.miles)} mi</div></div>
       <div>${j.items.map(i => `<span class="chip">${esc(C(i).name)}</span>`).join('')}${rcBtn(j)}${j.note?`<div class="dim sm">${esc(j.note)}</div>`:''}</div>
-      <div class="r num"><b>${money(j.charged)}</b><div class="dim sm">spent ${money(j.spent)}</div></div></div>`).join('') : '<div class="dim">Nothing logged for this vehicle yet.</div>'}`;
+      <div class="r num"><b>${money(j.charged)}</b><div class="dim sm">spent ${money(j.spent)}</div><div style="margin-top:4px">${crBtn(j)}</div></div></div>`).join('') : '<div class="dim">Nothing logged for this vehicle yet.</div>'}`;
 }
-function reportView(id) {
-  const v = V(id), js = sorted(jobsOf(id), 1), t = totals(js), mine = !S.customerCopy;
-  const withR = js.filter(j => rcs(j).length), nR = withR.reduce((a, j) => a + rcs(j).length, 0), on = S.rcOn[mine ? 'mine' : 'cust'];
-  return `<div class="rbar"><button class="link" data-act="v.back">← Back</button><span class="grow"></span>
-    <button class="btn ${mine?'on':''}" data-act="copy" data-arg="" aria-pressed="${mine}">My copy</button><button class="btn ${mine?'':'on'}" data-act="copy" data-arg="1" aria-pressed="${!mine}" data-tip="Hides what you spent and your profit">Customer copy</button>
-    <button class="btn ${on?'on':''}" data-act="rc.toggle" aria-pressed="${on}" data-tip="${on ? 'Receipts print after the table. Click to leave them out' : 'Add the receipts after the table'}">${on ? '✓ ' : ''}Include receipts (${nR})</button>
-    <button class="btn pri" data-act="print">Print / Save PDF</button></div>
-  <div class="sheet">
-    <div class="sheet-h"><div><div class="sheet-t">Service report</div><div class="sheet-s">${esc(name(v))}</div></div>
-      <div class="r" style="color:#6b6a65">Prepared ${dfull(TODAY)}${v.miles ? `<br>Odometer ${num(v.miles)} mi` : ''}</div></div>
-    <div class="sheet-info"><span>Owner <b>${esc(v.owner)}</b></span>${v.plate?`<span>Plate <b>${esc(v.plate)}</b></span>`:''}${v.vin?`<span>VIN <b>${esc(v.vin)}</b></span>`:''}</div>
-    <table><thead><tr><th>Date</th><th class="r">Odometer</th><th>Work performed</th>${mine?'<th class="r">Spent</th>':''}<th class="r">Charged</th>${mine?'<th class="r">Profit</th>':''}</tr></thead>
-    <tbody>${js.map(j => `<tr><td style="white-space:nowrap">${dfull(j.date)}</td><td class="r num">${num(j.miles)}</td><td>${esc(work(j))}${j.note?`<div style="color:#6b6a65">${esc(j.note)}</div>`:''}</td>${mine?`<td class="r num">${money(j.spent)}</td>`:''}<td class="r num">${money(j.charged)}</td>${mine?`<td class="r num">${signed(j.charged - j.spent)}</td>`:''}</tr>`).join('')}</tbody>
-    <tfoot><tr><td>Total</td><td></td><td></td>${mine?`<td class="r num">${money(t.spent)}</td>`:''}<td class="r num">${money(t.charged)}</td>${mine?`<td class="r num">${signed(t.profit)}</td>`:''}</tr></tfoot></table>
-    <div class="sheet-f">${plural(js.length, 'visit')}${js.length?`, ${dt(js[0].date,{month:'short',year:'numeric'})} to ${dt(js[js.length-1].date,{month:'short',year:'numeric'})}`:''}${on && nR ? `. ${plural(nR, 'receipt')} attached.` : ''}</div>
-    ${on ? `<div class="sheet-r"><div class="sheet-t">Receipts</div>${withR.length ? withR.map(j => `<div class="rjob"><div class="rh">${dfull(j.date)} · ${esc(work(j))}${mine ? ` <span>· spent ${money(j.spent)}</span>` : ''}</div><div class="rimgs">${rcs(j).map(r => r.kind === 'pdf' ? `<div class="rpdf"><b>${esc(r.name)}</b>PDF receipt. The real version prints its pages here. This prototype only shows the file name.</div>` : `<img src="${r.url}" alt="${esc(r.name)}">`).join('')}</div></div>`).join('') : `<div style="color:#6b6a65;margin-top:8px">No receipts are attached to this car's jobs yet.</div>`}</div>` : ''}
+function reportView(id, inTab) {
+  const v = V(id), js = sorted(jobsOf(id), 1), t = totals(js), mine = !S.share;
+  const withR = js.filter(j => rcs(j).length), nR = withR.reduce((a, j) => a + rcs(j).length, 0), on = mine && S.rcOn.mine;
+  const span = js.length ? `, ${dt(js[0].date,{month:'short',year:'numeric'})} to ${dt(js[js.length-1].date,{month:'short',year:'numeric'})}` : '';
+  const pick = `<label class="exsel">Car<select data-ex>${byOwner().map(([o, vs]) => `<optgroup label="${esc(o)}">${vs.map(x => `<option value="${x.id}" ${x.id===id?'selected':''}>${esc(name(x))}</option>`).join('')}</optgroup>`).join('')}</select></label>`;
+  const bar = `<div class="rbar">${inTab ? pick : '<button class="link" data-act="v.back">← Back</button>'}<span class="grow"></span>
+    <div class="seg"><button class="btn ${mine?'':'on'}" data-act="copy" data-arg="1" aria-pressed="${!mine}" data-tip="For the owner or a buyer. Work done and mileage, no money">Service history</button><button class="btn ${mine?'on':''}" data-act="copy" data-arg="" aria-pressed="${mine}" data-tip="Only for you. Adds what you spent, what you charged and profit">My records</button></div>
+    ${mine ? `<button class="btn ${on?'on':''}" data-act="rc.toggle" aria-pressed="${on}" data-tip="${on ? 'Parts receipts print after the table. Click to leave them out' : 'Add your parts receipts after the table'}">${on ? '✓ ' : ''}Include parts receipts (${nR})</button>` : ''}
+    <button class="btn pri" data-act="print">Print / Save PDF</button></div>`;
+  const info = `<div class="sheet-info"><span>Owner <b>${esc(v.owner)}</b></span>${v.plate?`<span>Plate <b>${esc(v.plate)}</b></span>`:''}${v.vin?`<span>VIN <b>${esc(v.vin)}</b></span>`:''}</div>`;
+  const note = j => j.note ? `<div style="color:#6b6a65">${esc(j.note)}</div>` : '';
+  if (!mine) return bar + `<div class="sheet">
+    <div class="sheet-h"><div><div class="sheet-t">Service history</div><div class="sheet-s">${esc(name(v))}</div></div>
+      <div class="r" style="color:#6b6a65">Serviced by ${SHOP}<br>Prepared ${dfull(TODAY)}${v.miles ? `<br>Odometer ${num(v.miles)} mi` : ''}</div></div>
+    ${info}
+    ${js.length ? `<table><thead><tr><th>Date</th><th class="r">Odometer</th><th>Work performed</th></tr></thead>
+    <tbody>${js.map(j => `<tr><td style="white-space:nowrap">${dfull(j.date)}</td><td class="r num">${num(j.miles)}</td><td>${esc(work(j))}${note(j)}</td></tr>`).join('')}</tbody></table>` : '<div style="color:#6b6a65">No work logged on this car yet.</div>'}
+    <div class="sheet-f">${plural(js.length, 'visit')}${span}.</div>
   </div>`;
+  return bar + `<div class="sheet">
+    <div class="sheet-h"><div><div class="sheet-t">My records, not for the customer</div><div class="sheet-s">${esc(name(v))}</div></div>
+      <div class="r" style="color:#6b6a65">Prepared ${dfull(TODAY)}${v.miles ? `<br>Odometer ${num(v.miles)} mi` : ''}</div></div>
+    ${info}
+    <table><thead><tr><th>Date</th><th class="r">Odometer</th><th>Work performed</th><th class="r">Spent</th><th class="r">Charged</th><th class="r">Profit</th></tr></thead>
+    <tbody>${js.map(j => `<tr><td style="white-space:nowrap">${dfull(j.date)}</td><td class="r num">${num(j.miles)}</td><td>${esc(work(j))}${note(j)}</td><td class="r num">${money(j.spent)}</td><td class="r num">${money(j.charged)}</td><td class="r num">${signed(j.charged - j.spent)}</td></tr>`).join('')}</tbody>
+    <tfoot><tr><td>Total</td><td></td><td></td><td class="r num">${money(t.spent)}</td><td class="r num">${money(t.charged)}</td><td class="r num">${signed(t.profit)}</td></tr></tfoot></table>
+    <div class="sheet-f">${plural(js.length, 'visit')}${span}.${on && nR ? ` ${plural(nR, 'parts receipt')} attached.` : ''}</div>
+    ${on ? `<div class="sheet-r"><div class="sheet-t">Parts receipts</div>${withR.length ? withR.map(j => `<div class="rjob"><div class="rh">${dfull(j.date)} · ${esc(work(j))} <span>· spent ${money(j.spent)}</span></div><div class="rimgs">${rcs(j).map(r => r.kind === 'pdf' ? `<div class="rpdf"><b>${esc(r.name)}</b>PDF receipt. The real version prints its pages here. This prototype only shows the file name.</div>` : `<img src="${r.url}" alt="${esc(r.name)}">`).join('')}</div></div>`).join('') : `<div style="color:#6b6a65;margin-top:8px">No parts receipts are attached to this car's jobs yet.</div>`}</div>` : ''}
+  </div>`;
+}
+function crView(i) {
+  const j = DB.jobs[i], v = V(j.v);
+  return `<div class="rbar"><button class="link" data-act="cr.close">← Back</button><span class="grow"></span><span class="dim">For ${esc(v.owner)}. Shows the total paid, never what you spent.</span><button class="btn pri" data-act="print">Print / Save PDF</button></div>
+  <div class="sheet rcpt">
+    <div class="sheet-h"><div><div class="sheet-t">Receipt</div><div class="sheet-s">${SHOP}</div></div><div class="r" style="color:#6b6a65">No. ${1001 + i}<br>${dfull(j.date)}</div></div>
+    <div class="sheet-info"><span>Customer <b>${esc(v.owner)}</b></span><span>Vehicle <b>${esc(name(v))}</b></span>${v.plate?`<span>Plate <b>${esc(v.plate)}</b></span>`:''}<span>Odometer <b>${num(j.miles)} mi</b></span></div>
+    <table><thead><tr><th colspan="2">Work performed</th></tr></thead>
+    <tbody>${j.items.map(x => `<tr><td colspan="2">${esc(C(x).name)}</td></tr>`).join('')}${j.note ? `<tr><td colspan="2" style="color:#6b6a65">${esc(j.note)}</td></tr>` : ''}</tbody>
+    <tfoot><tr class="tot"><td>Total paid</td><td class="r num">${money(j.charged)}</td></tr></tfoot></table>
+    <div class="sheet-f">Thank you.</div>
+  </div>`;
+}
+function exportView() {
+  if (!DB.vehicles.length) return noVehicles();
+  if (!V(S.ex)) S.ex = S.vehicle && V(S.vehicle) ? S.vehicle : DB.vehicles[0].id;
+  return reportView(S.ex, true);
 }
 
 // ---------- C: cars on the left, the selected car on the right ----------
@@ -462,12 +508,13 @@ function sideList() {
 function benchView() {
   const v = S.vehicle && V(S.vehicle);
   let pane;
-  if (v && S.report) pane = `<div class="body" data-keep="r-${v.id}">${reportView(v.id)}</div>`;
+  if (S.cr != null) pane = `<div class="body" data-keep="cr">${crView(S.cr)}</div>`;
+  else if (v && S.report) pane = `<div class="body" data-keep="r-${v.id}">${reportView(v.id)}</div>`;
   else if (v) { const js = sorted(jobsOf(v.id)), t = totals(js), d = due(v);
     pane = `<div class="phead"><div><h2>${esc(name(v))}</h2><div class="dim">${[esc(v.owner), esc(v.plate), v.miles ? num(v.miles) + ' mi' : ''].filter(Boolean).join(' · ')}</div>${d.length ? `<div style="margin-top:4px">${dueTags(d, true)}</div>` : ''}</div>
-        <div class="row"><span class="dim num">Charged <b style="color:var(--foreground)">${money(t.charged)}</b> · Spent <b style="color:var(--foreground)">${money(t.spent)}</b> · Profit <b style="color:var(--foreground)">${signed(t.profit)}</b></span><button class="btn" data-act="v.report">Report</button></div></div>
+        <div class="row"><span class="dim num">Charged <b style="color:var(--foreground)">${money(t.charged)}</b> · Spent <b style="color:var(--foreground)">${money(t.spent)}</b> · Profit <b style="color:var(--foreground)">${signed(t.profit)}</b></span><button class="btn" data-act="v.report" data-tip="Service history or your records, ready to print">Export</button></div></div>
       ${entryForm(true)}
-      <div class="b-table" data-keep="h-${v.id}">${js.length ? `<table><thead><tr><th>Date</th><th>Work done</th><th>Receipts</th><th class="r">Miles</th><th class="r">Spent</th><th class="r">Charged</th><th class="r">Profit</th></tr></thead><tbody>${js.map(j => `<tr class="${j===S.flash?'new':''}"><td style="white-space:nowrap">${dfull(j.date)}</td><td>${esc(work(j))}${j.note?`<div class="dim sm">${esc(j.note)}</div>`:''}</td><td>${rcBtn(j)}</td><td class="r num dim">${num(j.miles)}</td><td class="r num">${money(j.spent)}</td><td class="r num">${money(j.charged)}</td><td class="r num"><b>${signed(j.charged - j.spent)}</b></td></tr>`).join('')}</tbody></table>` : '<div class="empty dim">Nothing logged for this vehicle yet.</div>'}</div>`; }
+      <div class="b-table" data-keep="h-${v.id}">${js.length ? `<table><thead><tr><th>Date</th><th>Work done</th><th>Parts receipts</th><th class="r">Miles</th><th class="r">Spent</th><th class="r">Charged</th><th class="r">Profit</th><th></th></tr></thead><tbody>${js.map(j => `<tr class="${j===S.flash?'new':''}"><td style="white-space:nowrap">${dfull(j.date)}</td><td>${esc(work(j))}${j.note?`<div class="dim sm">${esc(j.note)}</div>`:''}</td><td>${rcBtn(j)}</td><td class="r num dim">${num(j.miles)}</td><td class="r num">${money(j.spent)}</td><td class="r num">${money(j.charged)}</td><td class="r num"><b>${signed(j.charged - j.spent)}</b></td><td class="r">${crBtn(j)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty dim">Nothing logged for this vehicle yet.</div>'}</div>`; }
   else pane = allJobs();
   return `<div class="split"><div class="side"><div class="side-s"><input type="search" data-vq placeholder="Find a car or customer" value="${esc(S.vq)}" aria-label="Find a car or customer"></div><div class="slist" id="slist">${sideList()}</div><div class="side-f"><button class="btn" data-act="nv.open">+ New vehicle</button></div></div><div class="pane">${pane}</div></div>`;
 }
@@ -505,7 +552,7 @@ function nvModal() {
 
 function rcModal() {
   const j = DB.jobs[S.rj], v = V(j.v), rs = rcs(j), big = S.rv != null && rs[S.rv];
-  return `<div class="scrim" data-act="rc.close"><div class="modal rcm" data-act="noop"><div class="row"><div class="grow"><h3>Receipts</h3><div class="dim">${dfull(j.date)} · ${esc(name(v))} · ${esc(work(j))} · spent ${money(j.spent)}</div></div><button class="btn" data-act="rc.pick" data-arg="${S.rj}">+ Add photo or PDF</button><button class="btn pri" data-act="rc.close">Done</button></div>
+  return `<div class="scrim" data-act="rc.close"><div class="modal rcm" data-act="noop"><div class="row"><div class="grow"><h3>Parts receipts</h3><div class="dim">${dfull(j.date)} · ${esc(name(v))} · ${esc(work(j))} · spent ${money(j.spent)}</div></div><button class="btn" data-act="rc.pick" data-arg="${S.rj}">+ Add photo or PDF</button><button class="btn pri" data-act="rc.close">Done</button></div>
     ${big ? `<div style="margin-top:12px"><button class="link" data-act="rc.view" data-arg="">← All receipts for this job</button></div><div class="rbig">${big.kind === 'pdf' ? `<embed src="${big.url}" type="application/pdf">` : `<img src="${big.url}" alt="${esc(big.name)}">`}</div>`
     : rs.length ? `<div class="rgrid">${rs.map((r, i) => `<div class="rcard"><button class="rthumb" data-act="rc.view" data-arg="${i}" aria-label="Open ${esc(r.name)}">${thumb(r)}</button><div class="cap"><span class="grow">${esc(r.name)}</span><button class="link" data-act="rc.drop" data-arg="${S.rj}:${i}">Remove</button></div></div>`).join('')}</div>`
     : `<div class="empty dim">No receipts on this job yet. Add a photo or a PDF, or drag files onto this window.</div>`}
@@ -524,9 +571,10 @@ function fillPrint() { const sh = win.querySelector('.sheet'), h = sh ? sh.outer
 // ---------- shell ----------
 function view() {
   const d = S.dir, dueN = DB.vehicles.filter(v => due(v).length).length;
-  const tabs = d === 'A' ? [['jobs','Jobs'],['vehicles','Vehicles'],['money','Money'],['prices','Prices']] : d === 'B' ? [['vehicles','Vehicles'],['money','Money'],['prices','Prices']] : [['bench','Cars & jobs'],['money','Money'],['prices','Prices']];
+  const tabs = d === 'A' ? [['jobs','Jobs'],['vehicles','Vehicles'],['money','Money'],['prices','Prices'],['export','Export']] : d === 'B' ? [['vehicles','Vehicles'],['money','Money'],['prices','Prices'],['export','Export']] : [['bench','Cars & jobs'],['money','Money'],['prices','Prices'],['export','Export']];
   const body = (h, k) => `<div class="body" data-keep="${k}">${h}</div>`;
-  const main = S.tab === 'money' ? body(moneyView(), 'money') : S.tab === 'prices' ? body(pricesView(), 'prices')
+  const main = S.tab === 'money' ? body(moneyView(), 'money') : S.tab === 'prices' ? body(pricesView(), 'prices') : S.tab === 'export' ? body(exportView(), 'export')
+    : S.cr != null && d !== 'C' ? body(crView(S.cr), 'cr')
     : d === 'C' ? benchView()
     : S.vehicle && S.report ? body(reportView(S.vehicle), 'r-' + S.vehicle)
     : S.vehicle ? body(vehiclePage(V(S.vehicle)), 'v-' + S.vehicle)
@@ -544,13 +592,15 @@ const act = {
   'rc.view'(i) { S.rv = i === '' || i == null ? null : +i; },
   'rc.pick'(t) { pickFor = t; document.getElementById('fin').click(); return false; },
   'rc.drop'(a) { const [t, i] = a.split(':'); listFor(t).splice(+i, 1); S.rv = null; },
-  'rc.toggle'() { const k = S.customerCopy ? 'cust' : 'mine'; S.rcOn[k] = !S.rcOn[k]; },
-  dir(k) { S.rj = S.rv = null; S.dir = k; S.tab = DIRS.find(d => d.key === k).home; S.vehicle = null; S.report = false; S.modal = false; S.q = S.vq = ''; S.draft = newDraft(); },
+  'rc.toggle'() { S.rcOn.mine = !S.rcOn.mine; },
+  'cr.open'(i) { S.cr = +i; },
+  'cr.close'() { S.cr = null; },
+  dir(k) { S.rj = S.rv = S.cr = S.ex = null; S.dir = k; S.tab = DIRS.find(d => d.key === k).home; S.vehicle = null; S.report = false; S.modal = false; S.q = S.vq = ''; S.draft = newDraft(); },
   prev() { step(-1); }, next() { step(1); },
-  empty() { S.empty = !S.empty; DB = S.empty ? DBS.empty : DBS.full; S.rj = S.rv = null; S.vehicle = null; S.report = false; S.modal = false; S.q = S.vq = ''; S.draft = newDraft(); S.tab = DIRS.find(d => d.key === S.dir).home; },
-  tab(t) { S.tab = t; if (S.dir !== 'C') { S.vehicle = null; S.report = false; S.draft.vehicleId = ''; } },
-  copy(x) { S.customerCopy = !!x; },
-  'v.open'(id) { S.report = false; S.tab = S.dir === 'C' ? 'bench' : 'vehicles';
+  empty() { S.empty = !S.empty; DB = S.empty ? DBS.empty : DBS.full; S.rj = S.rv = S.cr = S.ex = null; S.vehicle = null; S.report = false; S.modal = false; S.q = S.vq = ''; S.draft = newDraft(); S.tab = DIRS.find(d => d.key === S.dir).home; },
+  tab(t) { S.cr = null; if (t === 'export' && !S.ex && S.vehicle) S.ex = S.vehicle; S.tab = t; if (S.dir !== 'C') { S.vehicle = null; S.report = false; S.draft.vehicleId = ''; } },
+  copy(x) { S.share = !!x; },
+  'v.open'(id) { S.report = false; S.cr = null; S.tab = S.dir === 'C' ? 'bench' : 'vehicles';
     if (!id) { S.vehicle = null; S.draft = newDraft(S.draft.date); } else { S.vehicle = id; if (S.dir !== 'A') S.draft = newDraft(S.draft.date, id); } },
   'v.back'() { if (S.report) S.report = false; else { S.vehicle = null; S.draft.vehicleId = ''; } },
   'v.report'() { S.report = true; },
@@ -589,6 +639,7 @@ document.addEventListener('input', e => {
   if ('filter' in ds) { S.q = val; document.getElementById('ledger').innerHTML = ledgerHTML(); return; }
   if ('vq' in ds) { S.vq = val; const g = document.getElementById('vgrid'), s = document.getElementById('slist'); if (g) g.innerHTML = cardsHTML(); if (s) s.innerHTML = sideList(); return; }
   if ('svc' in ds) { const c = DB.catalog.find(c => c.name.toLowerCase() === val.trim().toLowerCase()); if (c && !S.draft.items.includes(c.id)) addSvc(c.id); return; }
+  if ('ex' in ds) { S.ex = val; render(); return; }
   if (ds.nv) { S.nv[ds.nv] = val; return; }
   if (ds.ns) { S.ns[ds.ns] = val; return; }
   if (ds.cat) { const [id, f] = ds.cat.split(':'), c = C(id); c[f] = f === 'name' ? val : f === 'months' ? (+val || undefined) : (+val || 0); const m = document.getElementById('m-' + id); if (m) m.textContent = signed(c.price - c.parts); return; }
