@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Garage manager: three directions</title>
+<title>Garage manager prototype</title>
 <!--
   PROTOTYPE, throwaway. Three directions for the same app, switchable with ?d=A|B|C,
   the bar at the bottom, or the arrow keys.
@@ -16,6 +16,7 @@
   price list built from scratch. Sample data lives in memory and resets on reload.
   Round 4: opens on C, and a job can carry receipts (photos or PDFs) that the
   vehicle report can include.
+  Round 6: David picked C, so A and B are no longer reachable (their code is left in).
   Round 5: an Export tab. A car's service history (work and mileage, no money) is
   the default export; money and parts receipts stay on "My records". Each job can
   print a customer receipt with the total paid.
@@ -341,12 +342,10 @@ const matchV = (v, q) => !q || `${name(v)} ${v.owner} ${v.plate}`.toLowerCase().
 
 // ---------- state ----------
 const DIRS = [
-  {key:'A', name:'Logbook', bet:'start from the list of jobs', home:'jobs'},
-  {key:'B', name:'Garage', bet:'start from the cars', home:'vehicles'},
   {key:'C', name:'Workbench', bet:'cars and jobs on one screen', home:'bench'},
 ];
 const newDraft = (date, vid) => ({vehicleId: vid || '', date: date || TODAY, miles:'', items:[], spent:'', charged:'', note:'', receipts:[], touched:{}});
-const S = {dir:(params.get('d') || 'C').toUpperCase(), tab:'jobs', vehicle:null, report:false, share:true, cr:null, ex:null, q:'', vq:'', draft:newDraft(), nv:null, ns:{name:'',price:'',parts:'',months:''}, flash:null, modal:false, empty:false, rj:null, rv:null, rcOn:{mine:true}};
+const S = {dir:'C', tab:'jobs', vehicle:null, report:false, share:true, cr:null, ex:null, q:'', vq:'', draft:newDraft(), nv:null, ns:{name:'',price:'',parts:'',months:''}, flash:null, modal:false, empty:false, rj:null, rv:null, rcOn:{mine:true}};
 if (!DIRS.some(d => d.key === S.dir)) S.dir = 'C';
 S.tab = DIRS.find(d => d.key === S.dir).home;
 const fixedVehicle = () => S.dir !== 'A' && S.vehicle && !S.modal;
@@ -629,8 +628,7 @@ function render(focus) {
   win.innerHTML = view();
   const again = win.querySelector('[data-keep]'); if (again && again.dataset.keep === key) again.scrollTop = top;
   const cur = DIRS.find(d => d.key === S.dir);
-  sw.innerHTML = `<button data-act="prev" aria-label="Previous direction">←</button>${DIRS.map(d => `<button class="${d.key===S.dir?'on':''}" data-act="dir" data-arg="${d.key}">${d.key} · ${d.name}</button>`).join('')}<button data-act="next" aria-label="Next direction">→</button><span class="bet">${cur.bet}</span><span class="sep"></span><button class="${S.empty?'on':''}" data-act="empty" aria-pressed="${S.empty}">First run, no data</button>`;
-  try { const u = new URL(location.href); u.searchParams.set('d', S.dir); history.replaceState(null, '', u); } catch (e) {}
+  sw.innerHTML = `<span class="bet">Prototype with made-up data. It resets when you reload.</span><span class="sep"></span><button class="${S.empty?'on':''}" data-act="empty" aria-pressed="${S.empty}">First run, no data</button>`;
   if (focus) { const el = win.querySelector(focus); if (el) el.focus(); }
 }
 document.addEventListener('click', e => { const el = e.target.closest('[data-act]'); if (el && !el.disabled) run(el.dataset.act, el.dataset.arg); });
@@ -666,7 +664,6 @@ document.addEventListener('keydown', e => {
     return;
   }
   if (t.closest('input,textarea,select,[contenteditable]')) return;
-  if (e.key === 'ArrowLeft') { step(-1); render(); } else if (e.key === 'ArrowRight') { step(1); render(); }
 });
 document.getElementById('fin').addEventListener('change', e => { addFiles(e.target.files, pickFor); e.target.value = ''; });
 document.addEventListener('dragover', e => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
