@@ -41,7 +41,7 @@ func New(cfg Config) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	w, err := web.New(signin.New(r, cfg.Clock))
+	w, err := web.New(signin.New(r, cfg.Clock), r)
 	if err != nil {
 		r.Close()
 		return nil, err
