@@ -18,7 +18,8 @@ import (
 // DatabaseFile is the name of the database file in the data folder.
 const DatabaseFile = "garage.db"
 
-// Config says where the app keeps its data and which clock it reads.
+// Config says where the app keeps its data and which clock it reads. DataDir
+// and Clock are required.
 type Config struct {
 	DataDir string
 	Clock   clock.Clock
@@ -35,9 +36,6 @@ type App struct {
 // New opens the database in cfg.DataDir, creating the folder and the file if
 // they are missing, and upgrades the database.
 func New(cfg Config) (*App, error) {
-	if cfg.Clock == nil {
-		cfg.Clock = clock.System{}
-	}
 	if err := os.MkdirAll(cfg.DataDir, 0o750); err != nil {
 		return nil, fmt.Errorf("make the data folder: %w", err)
 	}

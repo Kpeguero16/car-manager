@@ -176,7 +176,14 @@ func (s *Server) setupPage(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.render(w, r, http.StatusOK, "setup", formPage{Name: name, MinPasswordLength: signin.MinPasswordLength})
+	s.renderSetup(w, r, http.StatusOK, formPage{Name: name})
+}
+
+// renderSetup shows the setup form. page carries the message and the name on
+// printouts; the minimum password length is filled in here.
+func (s *Server) renderSetup(w http.ResponseWriter, r *http.Request, status int, page formPage) {
+	page.MinPasswordLength = signin.MinPasswordLength
+	s.render(w, r, status, "setup", page)
 }
 
 func (s *Server) setUp(w http.ResponseWriter, r *http.Request) {
@@ -185,7 +192,7 @@ func (s *Server) setUp(w http.ResponseWriter, r *http.Request) {
 	var problem *signin.Problem
 	switch {
 	case errors.As(err, &problem):
-		s.render(w, r, http.StatusUnprocessableEntity, "setup", formPage{Message: problem.Message, Name: name, MinPasswordLength: signin.MinPasswordLength})
+		s.renderSetup(w, r, http.StatusUnprocessableEntity, formPage{Message: problem.Message, Name: name})
 		return
 	case errors.Is(err, signin.ErrAlreadySetUp):
 		http.Redirect(w, r, "/signin", http.StatusSeeOther)

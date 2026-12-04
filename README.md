@@ -149,4 +149,4 @@ go test ./...
 
 Tests start the whole app on an empty temporary folder and set its clock. Most send HTTP requests and read the pages that come back. One drives headless Chrome through setup, sign-out, sign-in, adding vehicles and the search box. It skips when Chrome is missing, except in CI, where it fails.
 
-GitHub Actions runs the tests, `gofmt` and `go vet` on every pull request. They run in a Debian 13 Go image that has Chromium and the tools for converting parts receipts.
+On every pull request, GitHub Actions runs the tests, `gofmt`, `go vet`, and a gocritic check for variables that hide an imported package. They run in the Debian 13 Go image, and each run first installs Chromium, which stands in for Chrome, and the tools for converting parts receipts.

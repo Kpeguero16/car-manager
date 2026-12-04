@@ -46,8 +46,10 @@ var (
 	ErrNoName          = &Problem{"Type the name that goes on your printouts."}
 	ErrWrongPassword   = &Problem{"That password is wrong."}
 	ErrWrongCurrent    = &Problem{"The current password is wrong."}
-	ErrAlreadySetUp    = errors.New("signin: the app is already set up")
 )
+
+// ErrAlreadySetUp is returned by SetUp when a password is already set.
+var ErrAlreadySetUp = records.ErrAlreadySetUp
 
 // WaitError is returned for a password typed while wrong guesses are slowed
 // down. The password was not checked.
@@ -105,9 +107,7 @@ func (s *SignIn) SetUp(ctx context.Context, password, confirm, name string) (Ses
 	if err != nil {
 		return Session{}, err
 	}
-	if err := s.records.SetUp(ctx, hash, name); errors.Is(err, records.ErrAlreadySetUp) {
-		return Session{}, ErrAlreadySetUp
-	} else if err != nil {
+	if err := s.records.SetUp(ctx, hash, name); err != nil {
 		return Session{}, err
 	}
 	// A wrong guess still being checked when the reset command ran can store
@@ -261,9 +261,9 @@ func checkPassword(hash, password string) (bool, error) {
 	if _, err := fmt.Sscanf(parts[2], "v=%d", &version); err != nil || version != argon2.Version {
 		return false, fmt.Errorf("signin: the stored password hash has an unknown version %q", parts[2])
 	}
-	var memory, time uint32
+	var memory, passes uint32
 	var threads uint8
-	if _, err := fmt.Sscanf(parts[3], "m=%d,t=%d,p=%d", &memory, &time, &threads); err != nil {
+	if _, err := fmt.Sscanf(parts[3], "m=%d,t=%d,p=%d", &memory, &passes, &threads); err != nil {
 		return false, fmt.Errorf("signin: read the stored password hash settings: %w", err)
 	}
 	b64 := base64.RawStdEncoding
@@ -275,7 +275,7 @@ func checkPassword(hash, password string) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("signin: read the stored key: %w", err)
 	}
-	got := argon2.IDKey([]byte(password), salt, time, memory, threads, uint32(len(want)))
+	got := argon2.IDKey([]byte(password), salt, passes, memory, threads, uint32(len(want)))
 	return subtle.ConstantTimeCompare(got, want) == 1, nil
 }
 

@@ -3,19 +3,23 @@ package app_test
 import (
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
 	"garage/internal/apptest"
 )
 
-// The five tabs, as the shell names them.
-var tabs = []string{"Vehicles & jobs", "Money", "Prices", "Export", "Settings"}
+// The five tabs, as the shell names them, and their addresses.
+var (
+	tabs     = []string{"Vehicles & jobs", "Money", "Prices", "Export", "Settings"}
+	tabPaths = []string{"/vehicles", "/money", "/prices", "/export", "/settings"}
+)
 
 func TestEveryAddressLeadsToSetupWhileNoPasswordIsSet(t *testing.T) {
 	a := apptest.New(t)
 	b := a.Browser()
-	for _, path := range []string{"/", "/vehicles", "/money", "/prices", "/export", "/settings", "/signin", "/no-such-page"} {
+	for _, path := range slices.Concat([]string{"/", "/signin", "/no-such-page"}, tabPaths) {
 		p := b.Get(path)
 		if p.Path != "/setup" || p.Status != http.StatusOK {
 			t.Errorf("GET %s ended on %s with status %d, want /setup with 200", path, p.Path, p.Status)
@@ -26,22 +30,23 @@ func TestEveryAddressLeadsToSetupWhileNoPasswordIsSet(t *testing.T) {
 	}
 }
 
-func TestSetupRefusesAShortPasswordAndPasswordsThatDoNotMatch(t *testing.T) {
+func TestSetupRefusesAFormWithAMistake(t *testing.T) {
 	for _, tc := range []struct {
-		name, password, confirm, message string
+		name, password, confirm, printoutName, message string
 	}{
-		{"seven characters", "1234567", "1234567", "The password needs at least 8 characters."},
-		{"not matching", "correct horse", "correct house", "The two passwords don't match."},
+		{"seven characters", "1234567", "1234567", "Main Street Garage", "The password needs at least 8 characters."},
+		{"not matching", "correct horse", "correct house", "Main Street Garage", "The two passwords don't match."},
+		{"no name", "correct horse", "correct horse", "  ", "Type the name that goes on your printouts."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := apptest.New(t)
 			b := a.Browser()
-			p := b.Post("/setup", url.Values{"password": {tc.password}, "confirm": {tc.confirm}, "name": {"Main Street Garage"}})
+			p := b.Post("/setup", url.Values{"password": {tc.password}, "confirm": {tc.confirm}, "name": {tc.printoutName}})
 			if p.Path != "/setup" {
 				t.Fatalf("ended on %s, want the setup screen", p.Path)
 			}
 			p.Shows(t, tc.message)
-			if !strings.Contains(p.Body, `value="Main Street Garage"`) {
+			if !strings.Contains(p.Body, `value="`+tc.printoutName+`"`) {
 				t.Errorf("the name on printouts was not kept in the form")
 			}
 			// Nothing was saved, so the app still asks for setup.
@@ -61,7 +66,8 @@ func TestSetupSignsInAndShowsTheFiveTabs(t *testing.T) {
 	}
 	p.Shows(t, tabs...)
 	p.Shows(t, "Sign out")
-	for _, path := range []string{"/money", "/prices", "/export", "/settings"} {
+	// Setup landed on the first tab. Open the other four.
+	for _, path := range tabPaths[1:] {
 		p := b.Get(path)
 		if p.Path != path || p.Status != http.StatusOK {
 			t.Errorf("GET %s ended on %s with status %d", path, p.Path, p.Status)

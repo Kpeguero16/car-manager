@@ -18,7 +18,7 @@ type System struct{}
 // Now returns the computer's current time.
 func (System) Now() time.Time { return time.Now() }
 
-// Manual is a clock that stands still until a test sets or advances it.
+// Manual is a clock that stands still until a test moves it with Advance.
 type Manual struct {
 	mu  sync.Mutex
 	now time.Time
@@ -27,21 +27,14 @@ type Manual struct {
 // NewManual returns a clock stopped at t.
 func NewManual(t time.Time) *Manual { return &Manual{now: t} }
 
-// Now returns the time the clock was last set to.
+// Now returns the clock's current time.
 func (m *Manual) Now() time.Time {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.now
 }
 
-// Set moves the clock to t.
-func (m *Manual) Set(t time.Time) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.now = t
-}
-
-// Advance moves the clock forward by d.
+// Advance moves the clock by d. A negative d moves it back.
 func (m *Manual) Advance(d time.Duration) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
