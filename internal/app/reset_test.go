@@ -34,6 +34,9 @@ func TestTheResetCommandLeadsBackToSetupWithTheNameKept(t *testing.T) {
 	b.Post("/settings/name", url.Values{"name": {"Elm Road Motors"}})
 	other := a.Browser()
 	other.SignIn(password)
+	for i := 0; i < 5; i++ {
+		a.Browser().SignIn("wrong horse")
+	}
 
 	// The app keeps running while the command runs, as in the container.
 	garage(t, "reset-password", "-data", a.DataDir)
@@ -54,6 +57,9 @@ func TestTheResetCommandLeadsBackToSetupWithTheNameKept(t *testing.T) {
 	}
 	if p := a.Browser().SignIn(password); p.Path != "/signin" {
 		t.Errorf("the password from before the reset still signs in")
+	}
+	if p := a.Browser().SignIn("battery staple"); p.Path != "/vehicles" {
+		t.Errorf("the reset did not clear the wait after wrong guesses; sign-in ended on %s", p.Path)
 	}
 	if !strings.Contains(b.Get("/settings").Body, `value="Elm Road Motors"`) {
 		t.Errorf("Settings lost the name on printouts")

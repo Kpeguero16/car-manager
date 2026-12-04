@@ -203,7 +203,7 @@ func (r *Records) PrintoutName(ctx context.Context) (string, error) {
 
 // SetPrintoutName stores the name on printouts.
 func (r *Records) SetPrintoutName(ctx context.Context, name string) error {
-	if _, err := r.db.ExecContext(ctx, "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", keyPrintoutName, name); err != nil {
+	if err := setSetting(ctx, r.db, keyPrintoutName, name); err != nil {
 		return fmt.Errorf("records: save the name on printouts: %w", err)
 	}
 	return nil
@@ -217,8 +217,15 @@ func (r *Records) ChangePassword(ctx context.Context, passwordHash string, keep 
 		return fmt.Errorf("records: change the password: %w", err)
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, "UPDATE settings SET value = ? WHERE key = ?", passwordHash, keyPasswordHash); err != nil {
+	res, err := tx.ExecContext(ctx, "UPDATE settings SET value = ? WHERE key = ?", passwordHash, keyPasswordHash)
+	if err != nil {
 		return fmt.Errorf("records: change the password: %w", err)
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return fmt.Errorf("records: change the password: %w", err)
+	} else if n == 0 {
+		// The reset command removed the password after it was checked.
+		return errors.New("records: change the password: no password is set")
 	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE token_hash != ?", keep); err != nil {
 		return fmt.Errorf("records: change the password: %w", err)
@@ -278,7 +285,7 @@ func (r *Records) SetWrongGuesses(ctx context.Context, count int, waitEnd time.T
 	}
 	defer tx.Rollback()
 	for key, value := range map[string]int64{keyWrongGuesses: int64(count), keyGuessesWaitEnd: waitEnd.UnixMilli()} {
-		if _, err := tx.ExecContext(ctx, "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", key, fmt.Sprint(value)); err != nil {
+		if err := setSetting(ctx, tx, key, fmt.Sprint(value)); err != nil {
 			return fmt.Errorf("records: save the wrong guesses: %w", err)
 		}
 	}
@@ -306,4 +313,12 @@ func (r *Records) ResetPassword(ctx context.Context) error {
 		return fmt.Errorf("records: reset the password: %w", err)
 	}
 	return nil
+}
+
+// setSetting stores one setting, replacing any earlier value.
+func setSetting(ctx context.Context, db interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}, key, value string) error {
+	_, err := db.ExecContext(ctx, "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", key, value)
+	return err
 }
