@@ -89,13 +89,20 @@ func sessionCookie(p apptest.Page) string {
 }
 
 func TestTheSessionEnds30DaysAfterSignIn(t *testing.T) {
-	a, b := setUp(t)
-
-	a.Clock.Advance(30*24*time.Hour - time.Second)
-	if p := b.Get("/vehicles"); p.Path != "/vehicles" {
-		t.Fatalf("one second before 30 days, /vehicles ended on %s", p.Path)
+	a, _ := setUp(t)
+	// Sign in part way through a second, so a session end rounded to the
+	// second would show.
+	a.Clock.Advance(1500 * time.Millisecond)
+	b := a.Browser()
+	if p := b.SignIn(password); p.Path != "/vehicles" {
+		t.Fatalf("sign-in ended on %s", p.Path)
 	}
-	a.Clock.Advance(time.Second)
+
+	a.Clock.Advance(30*24*time.Hour - time.Millisecond)
+	if p := b.Get("/vehicles"); p.Path != "/vehicles" {
+		t.Fatalf("one millisecond before 30 days, /vehicles ended on %s", p.Path)
+	}
+	a.Clock.Advance(time.Millisecond)
 	if p := b.Get("/vehicles"); p.Path != "/signin" {
 		t.Fatalf("at 30 days, /vehicles ended on %s, want /signin", p.Path)
 	}

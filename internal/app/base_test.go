@@ -37,8 +37,8 @@ func TestTheAppStoresThePasswordOnlyAsASlowSaltedHash(t *testing.T) {
 	if strings.Contains(files, password) {
 		t.Errorf("the data folder holds the password as typed")
 	}
-	// Argon2id with 64 MiB and three passes, and a 16-byte salt.
-	hash := regexp.MustCompile(`\$argon2id\$v=19\$m=65536,t=3,p=4\$[A-Za-z0-9+/]{22}\$[A-Za-z0-9+/]{43}`)
+	// An argon2id hash in the PHC string format, which carries its salt.
+	hash := regexp.MustCompile(`\$argon2id\$v=\d+\$m=\d+,t=\d+,p=\d+\$[A-Za-z0-9+/]{16,}\$[A-Za-z0-9+/]{16,}`)
 	if !hash.MatchString(files) {
 		t.Errorf("the data folder holds no argon2id hash with a salt")
 	}

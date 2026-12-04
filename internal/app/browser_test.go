@@ -81,10 +81,10 @@ func TestInABrowserSetUpSignOutAndSignInAgain(t *testing.T) {
 		}
 	}
 
-	// The first visit goes to the setup screen.
+	// The first request goes to the setup screen.
 	do(chromedp.Navigate(a.URL+"/"), chromedp.WaitVisible(chromedp.CSS(`input[name="confirm"]`)))
 	if got := location(); got != "/setup" {
-		t.Fatalf("the first visit landed on %s, want /setup", got)
+		t.Fatalf("the first request landed on %s, want /setup", got)
 	}
 	do(
 		chromedp.SendKeys(chromedp.CSS(`input[name="password"]`), password),

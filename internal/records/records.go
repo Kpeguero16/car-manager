@@ -23,7 +23,7 @@ var upgrades = []string{
 	) STRICT;
 	CREATE TABLE sessions (
 		token_hash BLOB PRIMARY KEY,
-		expires_at INTEGER NOT NULL
+		ends_at_ms INTEGER NOT NULL -- Unix time in milliseconds
 	) STRICT;`,
 }
 
@@ -149,9 +149,9 @@ func (r *Records) SetUp(ctx context.Context, passwordHash, printoutName string) 
 	return nil
 }
 
-// AddSession stores a session that ends at expires.
-func (r *Records) AddSession(ctx context.Context, tokenHash []byte, expires time.Time) error {
-	if _, err := r.db.ExecContext(ctx, "INSERT INTO sessions (token_hash, expires_at) VALUES (?, ?)", tokenHash, expires.Unix()); err != nil {
+// AddSession stores a session that ends at ends.
+func (r *Records) AddSession(ctx context.Context, tokenHash []byte, ends time.Time) error {
+	if _, err := r.db.ExecContext(ctx, "INSERT INTO sessions (token_hash, ends_at_ms) VALUES (?, ?)", tokenHash, ends.UnixMilli()); err != nil {
 		return fmt.Errorf("records: add a session: %w", err)
 	}
 	return nil
@@ -160,15 +160,15 @@ func (r *Records) AddSession(ctx context.Context, tokenHash []byte, expires time
 // SessionEnd returns when the session ends, and false when there is no such
 // session.
 func (r *Records) SessionEnd(ctx context.Context, tokenHash []byte) (time.Time, bool, error) {
-	var expires int64
-	err := r.db.QueryRowContext(ctx, "SELECT expires_at FROM sessions WHERE token_hash = ?", tokenHash).Scan(&expires)
+	var endsMS int64
+	err := r.db.QueryRowContext(ctx, "SELECT ends_at_ms FROM sessions WHERE token_hash = ?", tokenHash).Scan(&endsMS)
 	if errors.Is(err, sql.ErrNoRows) {
 		return time.Time{}, false, nil
 	}
 	if err != nil {
 		return time.Time{}, false, fmt.Errorf("records: read a session: %w", err)
 	}
-	return time.Unix(expires, 0), true, nil
+	return time.UnixMilli(endsMS), true, nil
 }
 
 // RemoveSession removes one session. Removing a session that does not exist
@@ -182,7 +182,7 @@ func (r *Records) RemoveSession(ctx context.Context, tokenHash []byte) error {
 
 // RemoveSessionsEndedBy removes every session that ended at or before t.
 func (r *Records) RemoveSessionsEndedBy(ctx context.Context, t time.Time) error {
-	if _, err := r.db.ExecContext(ctx, "DELETE FROM sessions WHERE expires_at <= ?", t.Unix()); err != nil {
+	if _, err := r.db.ExecContext(ctx, "DELETE FROM sessions WHERE ends_at_ms <= ?", t.UnixMilli()); err != nil {
 		return fmt.Errorf("records: remove ended sessions: %w", err)
 	}
 	return nil

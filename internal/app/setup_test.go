@@ -41,7 +41,7 @@ func TestSetupRefusesAShortPasswordAndPasswordsThatDoNotMatch(t *testing.T) {
 				t.Fatalf("ended on %s, want the setup screen", p.Path)
 			}
 			p.Shows(t, tc.message)
-			if got := p.Body; !contains(got, `value="Main Street Garage"`) {
+			if !strings.Contains(p.Body, `value="Main Street Garage"`) {
 				t.Errorf("the name on printouts was not kept in the form")
 			}
 			// Nothing was saved, so the app still asks for setup.
@@ -87,5 +87,3 @@ func TestSetupRunsOnlyOnce(t *testing.T) {
 		t.Errorf("the first setup's password no longer signs in; ended on %s", p.Path)
 	}
 }
-
-func contains(s, sub string) bool { return strings.Contains(s, sub) }

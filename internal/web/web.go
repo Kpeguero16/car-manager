@@ -147,10 +147,12 @@ func sessionToken(r *http.Request) string {
 type formPage struct {
 	Message string
 	Name    string
+	// MinPasswordLength lets the browser check the length before sending.
+	MinPasswordLength int
 }
 
 func (s *Server) setupPage(w http.ResponseWriter, r *http.Request) {
-	s.render(w, r, http.StatusOK, "setup", formPage{})
+	s.render(w, r, http.StatusOK, "setup", formPage{MinPasswordLength: signin.MinPasswordLength})
 }
 
 func (s *Server) setUp(w http.ResponseWriter, r *http.Request) {
@@ -159,7 +161,7 @@ func (s *Server) setUp(w http.ResponseWriter, r *http.Request) {
 	var problem *signin.Problem
 	switch {
 	case errors.As(err, &problem):
-		s.render(w, r, http.StatusUnprocessableEntity, "setup", formPage{Message: problem.Message, Name: name})
+		s.render(w, r, http.StatusUnprocessableEntity, "setup", formPage{Message: problem.Message, Name: name, MinPasswordLength: signin.MinPasswordLength})
 		return
 	case errors.Is(err, signin.ErrAlreadySetUp):
 		http.Redirect(w, r, "/signin", http.StatusSeeOther)
@@ -198,14 +200,7 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 
 // startSession gives the browser its session cookie and opens the first tab.
 func (s *Server) startSession(w http.ResponseWriter, r *http.Request, session signin.Session) {
-	http.SetCookie(w, &http.Cookie{
-		Name:     sessionCookie,
-		Value:    session.Token,
-		Path:     "/",
-		MaxAge:   int(signin.SessionLength / time.Second),
-		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
-	})
+	setSessionCookie(w, session.Token, int(signin.SessionLength/time.Second))
 	http.Redirect(w, r, Tabs[0].Path, http.StatusSeeOther)
 }
 
@@ -214,15 +209,21 @@ func (s *Server) signOut(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	setSessionCookie(w, "", -1)
+	http.Redirect(w, r, "/signin", http.StatusSeeOther)
+}
+
+// setSessionCookie sets the session cookie to token for maxAge seconds. A
+// negative maxAge deletes it.
+func setSessionCookie(w http.ResponseWriter, token string, maxAge int) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookie,
-		Value:    "",
+		Value:    token,
 		Path:     "/",
-		MaxAge:   -1,
+		MaxAge:   maxAge,
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
 	})
-	http.Redirect(w, r, "/signin", http.StatusSeeOther)
 }
 
 type shellPage struct {
