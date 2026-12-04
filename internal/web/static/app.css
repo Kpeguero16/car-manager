@@ -140,3 +140,30 @@ h2 { font-size: 19px; letter-spacing: -.01em; margin: 0; }
 .panel h2 { font-size: 15px; letter-spacing: normal; margin: 0; }
 .panel .btn { justify-self: start; }
 .ok { color: var(--foreground); background: var(--muted); border-radius: 7px; padding: 6px 10px; font-weight: 500; }
+
+/* The job form above a vehicle's jobs, and the list of its jobs. */
+.num { font-variant-numeric: tabular-nums; }
+.r { text-align: right; }
+.nowrap { white-space: nowrap; }
+.sm { font-size: 12px; }
+.totals b { color: var(--foreground); }
+.entry { padding: 12px 16px 14px; border-bottom: 1px solid var(--border); background: var(--muted); display: grid; gap: 8px; }
+.entry p { margin: 0; }
+.e1 { display: grid; grid-template-columns: 136px minmax(0, 1fr); gap: 8px; align-items: start; }
+.e2 { display: grid; grid-template-columns: 104px 88px 88px minmax(0, 1fr) auto; gap: 8px; align-items: end; }
+.fld { font-size: 12px; color: var(--muted-foreground); display: grid; gap: 4px; min-width: 0; }
+.tok { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; background: var(--card); border: 1px solid var(--border); border-radius: 7px; padding: 3px 6px; min-height: 34px; }
+.tok input { border: 0; padding: 3px 2px; flex: 1; min-width: 110px; width: auto; background: transparent; outline: 0; }
+.tok:focus-within { outline: 2px solid var(--foreground); outline-offset: -1px; }
+.chip { display: inline-flex; align-items: center; border-radius: 999px; padding: 1px 3px 1px 9px; font-size: 12px; background: var(--primary); color: var(--primary-foreground); }
+.chip button { border: 0; background: none; color: inherit; padding: 0 5px; font-size: 15px; line-height: 1; cursor: pointer; }
+table.jobs { width: 100%; border-collapse: collapse; }
+.jobs th { text-align: left; font-weight: 500; color: var(--muted-foreground); font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.jobs th.r { text-align: right; }
+.jobs td { padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.jobs td:first-child, .jobs th:first-child { padding-left: 16px; }
+.jobs td:last-child, .jobs th:last-child { padding-right: 16px; }
+/* The job just saved flashes, as in the prototype. */
+.jobs tr.new td { animation: flash 2s ease-out; }
+@keyframes flash { from { background: color-mix(in srgb, var(--charged) 28%, transparent); } to { background: transparent; } }
+.entry .ok { background: var(--card); }
