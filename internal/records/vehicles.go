@@ -149,7 +149,7 @@ func (r *Records) Vehicle(ctx context.Context, id int64) (Vehicle, error) {
 }
 
 // Customers returns every vehicle grouped by customer. Names that differ
-// only by capital letters or surrounding spaces form one group, which shows
+// only by capital letters or spaces form one group, which shows
 // the name on the earliest vehicle added. Groups are in alphabetical order,
 // and the vehicles in each group are in the order they were added.
 func (r *Records) Customers(ctx context.Context) ([]Customer, error) {
@@ -183,7 +183,9 @@ func (r *Records) Customers(ctx context.Context) ([]Customer, error) {
 	return customers, nil
 }
 
-// customerKey is the part of a customer name that decides its group.
+// customerKey is the part of a customer name that decides its group:
+// capitals and spaces around or between words don't count, since the page
+// shows a run of spaces as one.
 func customerKey(name string) string {
-	return strings.ToLower(strings.TrimSpace(name))
+	return strings.ToLower(strings.Join(strings.Fields(name), " "))
 }

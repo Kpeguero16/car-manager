@@ -147,20 +147,19 @@ func TestSavingAnIncompleteVehicleNamesTheMissingField(t *testing.T) {
 	}
 }
 
-func TestNamesThatDifferOnlyByCapitalsOrSurroundingSpacesFormOneGroup(t *testing.T) {
+func TestNamesThatDifferOnlyByCapitalsOrSpacesFormOneGroup(t *testing.T) {
 	_, b := setUp(t)
 	addVehicle(t, b, f150)
 	oldest := addVehicle(t, b, vehicle{"", "Honda", "Accord", "marcus bell", "", ""}).Path
 	addVehicle(t, b, vehicle{"", "Toyota", "Tacoma", "  MARCUS BELL ", "", ""})
 	addVehicle(t, b, vehicle{"", "Jeep", "Wrangler", "Marcus Bell", "", ""})
-	// Spaces inside the name still count, so this is another customer.
+	// The page shows two spaces as one, so they count as one here too.
 	addVehicle(t, b, vehicle{"", "BMW", "328i", "Marcus  Bell", "", ""})
 
 	got := vehicleList(t, b.Get("/vehicles"))
 	want := []group{
 		{"Dee Rowan", []string{"Ford F-150"}},
-		{"Marcus Bell", []string{"BMW 328i"}},
-		{"marcus bell", []string{"Honda Accord", "Toyota Tacoma", "Jeep Wrangler"}},
+		{"marcus bell", []string{"Honda Accord", "Toyota Tacoma", "Jeep Wrangler", "BMW 328i"}},
 	}
 	if !sameList(got, want) {
 		t.Errorf("the vehicle list is\n%v\nwant\n%v", got, want)
@@ -169,7 +168,7 @@ func TestNamesThatDifferOnlyByCapitalsOrSurroundingSpacesFormOneGroup(t *testing
 	// The group shows the name on its oldest vehicle, so fixing the capitals
 	// there renames the group.
 	got = vehicleList(t, b.Post(oldest, vehicle{"", "Honda", "Accord", "Marcus Bell", "", ""}.form()))
-	if len(got) != 3 || got[2].customer != "Marcus Bell" || len(got[2].vehicles) != 3 {
+	if len(got) != 2 || got[1].customer != "Marcus Bell" || len(got[1].vehicles) != 4 {
 		t.Errorf("after fixing the oldest vehicle's capitals the list is %v", got)
 	}
 }
