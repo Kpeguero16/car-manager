@@ -1,4 +1,5 @@
-{{define "tab"}}
+{{define "main"}}
+<main class="body" aria-label="{{.Tab.Name}}">
 <div class="settings">
   {{with .Saved}}<p class="ok" role="status">{{.}}</p>{{end}}
 
@@ -22,4 +23,5 @@
 
   <p class="dim">Version {{.Version}}</p>
 </div>
+</main>
 {{end}}
