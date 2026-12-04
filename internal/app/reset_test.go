@@ -1,0 +1,61 @@
+package app_test
+
+import (
+	"context"
+	"net/url"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"garage/internal/apptest"
+)
+
+// garage builds the program and runs it with args, as the mechanic runs it
+// inside the container.
+func garage(t *testing.T, args ...string) string {
+	t.Helper()
+	bin := filepath.Join(t.TempDir(), "garage")
+	if out, err := exec.Command("go", "build", "-o", bin, "garage/cmd/garage").CombinedOutput(); err != nil {
+		t.Fatalf("build the program: %v\n%s", err, out)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, bin, args...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("garage %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+	return string(out)
+}
+
+func TestTheResetCommandLeadsBackToSetupWithTheNameKept(t *testing.T) {
+	a, b := setUp(t)
+	b.Post("/settings/name", url.Values{"name": {"Elm Road Motors"}})
+	other := a.Browser()
+	other.SignIn(password)
+
+	// The app keeps running while the command runs, as in the container.
+	garage(t, "reset-password", "-data", a.DataDir)
+
+	for _, br := range []*apptest.Browser{b, other, a.Browser()} {
+		p := br.Get("/vehicles")
+		if p.Path != "/setup" {
+			t.Fatalf("after the reset, /vehicles ended on %s, want /setup", p.Path)
+		}
+		if !strings.Contains(p.Body, `value="Elm Road Motors"`) {
+			t.Errorf("the setup screen does not have the name on printouts filled in")
+		}
+	}
+
+	b.SetUp("battery staple", "Elm Road Motors")
+	if p := other.Get("/vehicles"); p.Path != "/signin" {
+		t.Errorf("a browser signed in before the reset opens /vehicles after the new setup; it ended on %s", p.Path)
+	}
+	if p := a.Browser().SignIn(password); p.Path != "/signin" {
+		t.Errorf("the password from before the reset still signs in")
+	}
+	if !strings.Contains(b.Get("/settings").Body, `value="Elm Road Motors"`) {
+		t.Errorf("Settings lost the name on printouts")
+	}
+}

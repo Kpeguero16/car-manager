@@ -1,0 +1,25 @@
+{{define "tab"}}
+<div class="settings">
+  {{with .Saved}}<p class="ok" role="status">{{.}}</p>{{end}}
+
+  <form class="panel" method="post" action="/settings/name">
+    <h2>Name on printouts</h2>
+    <p class="dim">It goes at the top of every printout. It can be your name or the shop's.</p>
+    {{with .NameMessage}}<p class="msg" role="alert">{{.}}</p>{{end}}
+    <label>Name on printouts <input type="text" name="name" value="{{.Name}}" required></label>
+    <button class="btn pri" type="submit">Save name</button>
+  </form>
+
+  <form class="panel" method="post" action="/settings/password">
+    <h2>Password</h2>
+    <p class="dim">Changing it signs out every other browser.</p>
+    {{with .PasswordMessage}}<p class="msg" role="alert">{{.}}</p>{{end}}
+    <label>Current password <input type="password" name="current" autocomplete="current-password" required></label>
+    <label>New password <input type="password" name="password" autocomplete="new-password" required minlength="{{.MinPasswordLength}}"></label>
+    <label>New password again <input type="password" name="confirm" autocomplete="new-password" required minlength="{{.MinPasswordLength}}"></label>
+    <button class="btn pri" type="submit">Change password</button>
+  </form>
+
+  <p class="dim">Version {{.Version}}</p>
+</div>
+{{end}}

@@ -4,7 +4,7 @@
 
 A small, self-hosted app for one mechanic who works on customers' cars. He logs each job, sees what he spent against what he charged, and prints a car's service history.
 
-The design is settled and there is a [clickable prototype](https://khalilpeguero.me/car-manager/). The real app is being built. So far it has the setup screen, sign-in and five empty tabs.
+The design is settled and there is a [clickable prototype](https://khalilpeguero.me/car-manager/). The real app is being built. So far it has the setup screen, sign-in and the Settings tab, and the other four tabs are empty.
 
 ![The job form above a car's service history](docs/screenshots/cars-and-jobs.png)
 
@@ -127,6 +127,18 @@ Run the app, with its database in `./data`:
 
 ```sh
 go run ./cmd/garage -addr :8080 -data ./data
+```
+
+Settings shows the version as "dev" unless the build sets it:
+
+```sh
+go build -ldflags "-X main.version=1.0.0" ./cmd/garage
+```
+
+Remove a forgotten password and sign out every browser. The app can keep running, and the next visit shows the setup screen with the name on printouts filled in:
+
+```sh
+go run ./cmd/garage reset-password -data ./data
 ```
 
 Run every test:
