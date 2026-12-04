@@ -17,9 +17,7 @@ import (
 func garage(t *testing.T, args ...string) string {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "garage")
-	// -buildvcs=false: the test doesn't need git details in the program, and
-	// in CI's container git refuses to read a checkout another user owns.
-	if out, err := exec.Command("go", "build", "-buildvcs=false", "-o", bin, "garage/cmd/garage").CombinedOutput(); err != nil {
+	if out, err := exec.Command("go", "build", "-o", bin, "garage/cmd/garage").CombinedOutput(); err != nil {
 		t.Fatalf("build the program: %v\n%s", err, out)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
