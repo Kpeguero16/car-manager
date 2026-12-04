@@ -60,15 +60,15 @@
       {{with $.Saved}}<p class="ok" role="status">{{.}}</p>{{end}}
       {{with .Message}}<p class="msg" role="alert">{{.}}</p>{{end}}
       <div class="e1">
-        <label>Date <input type="date" name="date" value="{{.Date}}" required></label>
+        <label>Date <input type="date" name="date" value="{{.Job.Date}}" required></label>
         <div class="fld">
           <span id="services-label">What did you do?</span>
           <div class="tok" id="picked">
-            {{- range .Services}}
+            {{- range .Job.Services}}
             <span class="chip"><input type="hidden" name="service" value="{{.}}">{{.}}<button type="button" aria-label="Remove {{.}}">×</button></span>
             {{- end}}
             <input id="service" list="services" aria-labelledby="services-label" autocomplete="off"
-              placeholder="{{if .Services}}Add another…{{else if $.PriceList}}Type a service, like oil{{else}}Type your first service, then Enter{{end}}"
+              placeholder="{{if .Job.Services}}Add another…{{else if $.PriceList}}Type a service, like oil{{else}}Type your first service, then Enter{{end}}"
               {{- if or $.Saved .Message}} autofocus{{end}}>
           </div>
           <datalist id="services">
@@ -79,10 +79,10 @@
         </div>
       </div>
       <div class="e2">
-        <label>Odometer <input name="odometer" inputmode="numeric" value="{{.Odometer}}" placeholder="{{$.Jobs.Odometer}}"></label>
-        <label>I spent ($) <input name="spent" inputmode="decimal" value="{{.Spent}}"></label>
-        <label>I charged ($) <input name="charged" inputmode="decimal" value="{{.Charged}}"></label>
-        <label>Note <input name="note" value="{{.Note}}" placeholder="Optional"></label>
+        <label>Odometer <input name="odometer" inputmode="numeric" value="{{.Job.Odometer}}" placeholder="{{$.Jobs.Odometer}}"></label>
+        <label>I spent ($) <input name="spent" inputmode="decimal" value="{{.Job.Spent}}"></label>
+        <label>I charged ($) <input name="charged" inputmode="decimal" value="{{.Job.Charged}}"></label>
+        <label>Note <input name="note" value="{{.Job.Note}}" placeholder="Optional"></label>
         <button class="btn pri" type="submit">Add job</button>
       </div>
       <input type="hidden" name="spent_typed" value="{{if .SpentTyped}}1{{end}}">

@@ -277,3 +277,18 @@ func TestAJobOnAVehicleThatDoesNotExistIsNotFound(t *testing.T) {
 		t.Errorf("logging a job on a vehicle that does not exist got status %d, want 404", p.Status)
 	}
 }
+
+func TestARefusedJobKeepsWhichAmountsHeTypedIn(t *testing.T) {
+	b, accordPage := vehicleWithJobs(t)
+	form := job{date: "2026-11-21", spent: "12.50", charged: "45"}.form()
+	form.Set("charged_typed", "1")
+	p := b.Post(accordPage+"/jobs", form)
+	if p.Status != http.StatusUnprocessableEntity {
+		t.Fatalf("a job with no service got status %d, want 422", p.Status)
+	}
+	// The browser stops filling in an amount once he has typed in it, and
+	// the form must still say so when it comes back.
+	if !strings.Contains(p.Body, `name="charged_typed" value="1"`) || !strings.Contains(p.Body, `name="spent_typed" value=""`) {
+		t.Errorf("the form lost which amounts he typed in")
+	}
+}

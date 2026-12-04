@@ -224,9 +224,9 @@ func TestInABrowserFromAnEmptyApp(t *testing.T) {
 	}
 }
 
-// logJobsInChrome logs two jobs on the vehicle at vehicleURL, which has none:
-// one with a new service, and one where the amounts fill in from that
-// service and he types over one of them.
+// logJobsInChrome logs three jobs on the vehicle at vehicleURL, which has
+// none: two that each add a new service, and one where the amounts fill in
+// from those services and he types over one of them.
 func logJobsInChrome(t *testing.T, ctx context.Context, vehicleURL string) {
 	t.Helper()
 	do := func(steps ...chromedp.Action[chromedp.Void]) {
@@ -312,26 +312,44 @@ func logJobsInChrome(t *testing.T, ctx context.Context, vehicleURL string) {
 		t.Errorf("after a save the date is %s, want 2026-11-18 as he set it", got)
 	}
 
-	// The second job: part of the name finds the service and fills in its
-	// amounts. A new service adds nothing to them, and Backspace removes it.
-	addService("wip")
-	check("picking the service", "Wiper blades | 18.40 | 35.00")
-	addService("tire rotation")
-	check("adding a new service", "Wiper blades, Tire rotation | 18.40 | 35.00")
-	do(chromedp.SendKeys(service, kb.Backspace))
-	check("Backspace", "Wiper blades | 18.40 | 35.00")
+	// The second job puts a second service on the price list.
+	addService("oil change")
+	do(chromedp.SendKeys(chromedp.CSS(`[name="spent"]`), "12.50"))
+	message, _ = saved(chromedp.SendKeys(chromedp.CSS(`[name="charged"]`), "45\r"))
+	if message != "Saved job 1002: Oil change." {
+		t.Errorf("after the second save the message is %q", message)
+	}
 
-	// He types over what he charged. Removing and adding the service
-	// changes spent and leaves charged as he typed it.
-	do(chromedp.SendKeys(chromedp.CSS(`[name="charged"]`), strings.Repeat(kb.Backspace, 5)+"40"))
+	// The third job: part of a name finds the service and fills in its
+	// amounts, and a second service adds to them. A new service adds
+	// nothing, and Backspace removes it.
+	addService("wip")
+	check("picking a service", "Wiper blades | 18.40 | 35.00")
+	addService("oil")
+	check("picking a second service", "Wiper blades, Oil change | 30.90 | 80.00")
+	suggested, err := chromedp.Run(ctx, chromedp.Evaluate[[]string](`[...document.querySelectorAll("#services option:not(:disabled)")].map(o => o.value)`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(suggested) != 0 {
+		t.Errorf("the box still suggests %q, which are picked", suggested)
+	}
+	addService("tire rotation")
+	check("adding a new service", "Wiper blades, Oil change, Tire rotation | 30.90 | 80.00")
+	do(chromedp.SendKeys(service, kb.Backspace))
+	check("Backspace", "Wiper blades, Oil change | 30.90 | 80.00")
+
+	// He types over what he charged. Removing and adding a service changes
+	// spent and leaves charged as he typed it.
+	do(chromedp.SendKeys(chromedp.CSS(`[name="charged"]`), strings.Repeat(kb.Backspace, 5)+"100"))
 	do(chromedp.Click(chromedp.CSS(`#picked .chip button`)))
-	check("removing the service with its ×", " |  | 40")
+	check("removing a service with its ×", "Oil change | 12.50 | 100")
 	addService("WIPER")
-	check("adding it again", "Wiper blades | 18.40 | 40")
+	check("adding it again", "Oil change, Wiper blades | 30.90 | 100")
 
 	// Enter in the empty service box saves.
 	message, row = saved(chromedp.SendKeys(service, "\r"))
-	if message != "Saved job 1002: Wiper blades." || row != "Nov 18, 2026 Wiper blades $18.40 $40.00 +$21.60" {
-		t.Errorf("after the second save the message is %q and the highlighted row %q", message, row)
+	if message != "Saved job 1003: Oil change, Wiper blades." || row != "Nov 18, 2026 Oil change, Wiper blades $30.90 $100.00 +$69.10" {
+		t.Errorf("after the third save the message is %q and the highlighted row %q", message, row)
 	}
 }

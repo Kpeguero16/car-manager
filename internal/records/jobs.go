@@ -160,14 +160,15 @@ func (j Job) Work() string { return strings.Join(j.Services, ", ") }
 // Profit is charged minus spent.
 func (j Job) Profit() Cents { return j.Charged - j.Spent }
 
-const dateLayout = "2006-01-02"
+// DateLayout is how a job's date is typed and stored: year, month and day.
+const DateLayout = "2006-01-02"
 
 // checkJob reads the typed job. It returns a *Problem for the first mistake
 // it finds, in the form's order.
 func checkJob(typed TypedJob) (Job, error) {
 	var j Job
 	var err error
-	j.Date, err = time.Parse(dateLayout, strings.TrimSpace(typed.Date))
+	j.Date, err = time.Parse(DateLayout, strings.TrimSpace(typed.Date))
 	if err != nil {
 		return j, &Problem{"Type the date as year, month and day, like 2026-11-21."}
 	}
@@ -231,7 +232,7 @@ func (r *Records) addJob(ctx context.Context, vehicleID int64, j Job) (int64, er
 	}
 	res, err := tx.ExecContext(ctx,
 		"INSERT INTO jobs (vehicle_id, date, odometer, spent_cents, charged_cents, note) VALUES (?, ?, ?, ?, ?, ?)",
-		vehicleID, j.Date.Format(dateLayout), odometer, j.Spent, j.Charged, j.Note)
+		vehicleID, j.Date.Format(DateLayout), odometer, j.Spent, j.Charged, j.Note)
 	if err != nil {
 		return 0, err
 	}
@@ -300,7 +301,7 @@ func (r *Records) jobsOf(ctx context.Context, vehicleID int64) (JobList, error) 
 		if err := rows.Scan(&j.Number, &date, &odometer, &j.Spent, &j.Charged, &j.Note); err != nil {
 			return l, err
 		}
-		if j.Date, err = time.Parse(dateLayout, date); err != nil {
+		if j.Date, err = time.Parse(DateLayout, date); err != nil {
 			return l, err
 		}
 		j.Odometer = Odometer{Reading: odometer.Int64, Known: odometer.Valid}

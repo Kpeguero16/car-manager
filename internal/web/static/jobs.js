@@ -20,9 +20,11 @@
   const onList = (name) => options.find((o) => same(o.value, name));
 
   // fill puts the sums in each amount he has not typed in. A service that
-  // is not on the price list yet counts as zero.
+  // is not on the price list yet counts as zero. It also takes the picked
+  // services out of the browser's suggestions.
   function fill() {
     const names = pickedNames();
+    for (const o of options) o.disabled = isPicked(o.value);
     for (const field of amounts) {
       if (form.elements[field + "_typed"].value) continue;
       let sum = 0;
