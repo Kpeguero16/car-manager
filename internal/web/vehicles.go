@@ -53,6 +53,9 @@ func (s *Server) vehiclesPage(w http.ResponseWriter, r *http.Request) {
 	s.renderVehicles(w, r, http.StatusOK, vehiclesPage{})
 }
 
+// vehiclePath is the address of a vehicle's page.
+func vehiclePath(id int64) string { return fmt.Sprintf("/vehicles/%d", id) }
+
 func newVehicleForm() *vehicleForm {
 	return &vehicleForm{Title: "New vehicle", Action: "/vehicles", Cancel: "/vehicles"}
 }
@@ -87,7 +90,7 @@ func (s *Server) addVehicle(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, fmt.Sprintf("/vehicles/%d", id), http.StatusSeeOther)
+	http.Redirect(w, r, vehiclePath(id), http.StatusSeeOther)
 }
 
 // pickedVehicle reads the vehicle named in the address. It answers 404 and
@@ -119,8 +122,8 @@ func (s *Server) vehiclePage(w http.ResponseWriter, r *http.Request) {
 func editVehicleForm(v records.Vehicle) *vehicleForm {
 	return &vehicleForm{
 		Title:   "Edit vehicle",
-		Action:  fmt.Sprintf("/vehicles/%d", v.ID),
-		Cancel:  fmt.Sprintf("/vehicles/%d", v.ID),
+		Action:  vehiclePath(v.ID),
+		Cancel:  vehiclePath(v.ID),
 		Vehicle: v,
 	}
 }
@@ -153,5 +156,5 @@ func (s *Server) editVehicle(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, fmt.Sprintf("/vehicles/%d", v.ID), http.StatusSeeOther)
+	http.Redirect(w, r, vehiclePath(v.ID), http.StatusSeeOther)
 }

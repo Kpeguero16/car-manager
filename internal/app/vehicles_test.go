@@ -95,7 +95,7 @@ func TestAddingAVehicleListsItUnderItsCustomerAndOpensIt(t *testing.T) {
 	if got, want := vehicleList(t, p), []group{{"Marcus Bell", []string{"2014 Honda Accord"}}}; !sameList(got, want) {
 		t.Errorf("the vehicle list is %v, want %v", got, want)
 	}
-	if !strings.Contains(p.Body, `<a class="srow on" href="`+p.Path+`"`) {
+	if !strings.Contains(p.Body, `href="`+p.Path+`" aria-current="page"`) {
 		t.Errorf("the list does not mark the open vehicle as picked")
 	}
 

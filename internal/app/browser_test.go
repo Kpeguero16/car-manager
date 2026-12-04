@@ -138,7 +138,7 @@ func TestInABrowserFromAnEmptyApp(t *testing.T) {
 	tabsShown()
 
 	// Add two vehicles from the "+ New vehicle" button.
-	addVehicle := func(fields map[string]string, heading, subtitle string) {
+	addVehicleInChrome := func(fields map[string]string, heading, subtitle string) {
 		t.Helper()
 		do(
 			chromedp.Click(chromedp.CSS(`a[href="/vehicles/new"]`)),
@@ -161,8 +161,8 @@ func TestInABrowserFromAnEmptyApp(t *testing.T) {
 			t.Errorf("the new vehicle's heading reads %q, want %q and %q", got, heading, subtitle)
 		}
 	}
-	addVehicle(map[string]string{"year": "2014", "make": "Honda", "model": "Accord", "customer": "Marcus Bell", "plate": "KLM-4821"}, "2014 Honda Accord", "Marcus Bell · KLM-4821")
-	addVehicle(map[string]string{"make": "Ford", "model": "F-150", "customer": "Dee Rowan"}, "Ford F-150", "Dee Rowan")
+	addVehicleInChrome(map[string]string{"year": "2014", "make": "Honda", "model": "Accord", "customer": "Marcus Bell", "plate": "KLM-4821"}, "2014 Honda Accord", "Marcus Bell · KLM-4821")
+	addVehicleInChrome(map[string]string{"make": "Ford", "model": "F-150", "customer": "Dee Rowan"}, "Ford F-150", "Dee Rowan")
 
 	// The search box finds a vehicle by its name, its customer or its plate.
 	placeholder, err := chromedp.Run(ctx, chromedp.AttributeValue(chromedp.CSS(`input[type="search"]`), "placeholder"))
