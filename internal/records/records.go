@@ -34,6 +34,33 @@ var upgrades = []string{
 		plate    TEXT NOT NULL,
 		vin      TEXT NOT NULL
 	) STRICT;`,
+	// A job's id is its number. AUTOINCREMENT never hands out a number
+	// twice, even after a delete, and the row put in sqlite_sequence makes
+	// the first number 1001.
+	`CREATE TABLE services (
+		id            INTEGER PRIMARY KEY,
+		name          TEXT NOT NULL,
+		charges_cents INTEGER NOT NULL, -- what he charges for it
+		parts_cents   INTEGER NOT NULL  -- what its parts usually cost
+	) STRICT;
+	CREATE UNIQUE INDEX services_name ON services (name COLLATE NOCASE);
+	CREATE TABLE jobs (
+		id            INTEGER PRIMARY KEY AUTOINCREMENT,
+		vehicle_id    INTEGER NOT NULL REFERENCES vehicles (id),
+		date          TEXT NOT NULL,    -- YYYY-MM-DD
+		odometer      INTEGER,          -- NULL when the mechanic left it blank
+		spent_cents   INTEGER NOT NULL,
+		charged_cents INTEGER NOT NULL,
+		note          TEXT NOT NULL
+	) STRICT;
+	CREATE INDEX jobs_vehicle ON jobs (vehicle_id);
+	INSERT INTO sqlite_sequence (name, seq) VALUES ('jobs', 1000);
+	CREATE TABLE job_services (
+		job_id     INTEGER NOT NULL REFERENCES jobs (id) ON DELETE CASCADE,
+		position   INTEGER NOT NULL, -- the order he added them in, from 0
+		service_id INTEGER NOT NULL REFERENCES services (id),
+		PRIMARY KEY (job_id, position)
+	) STRICT;`,
 }
 
 // Setting keys.

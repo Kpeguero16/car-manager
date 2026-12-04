@@ -47,10 +47,60 @@
     <div class="phead">
       <div>
         <h2>{{.Name}}</h2>
-        <div class="dim">{{.Customer}}{{with .Plate}} · {{.}}{{end}}</div>
+        <div class="dim">{{.Customer}}{{with .Plate}} · {{.}}{{end}}{{if $.Jobs.Odometer.Known}} · {{$.Jobs.Odometer}} mi{{end}}</div>
       </div>
-      <a class="btn" href="/vehicles/{{.ID}}/edit">Edit</a>
+      <div class="row">
+        <span class="dim num totals">Charged <b>{{$.Jobs.Charged}}</b> · Spent <b>{{$.Jobs.Spent}}</b> · Profit <b>{{$.Jobs.Profit.Signed}}</b></span>
+        <a class="btn" href="/vehicles/{{.ID}}/edit">Edit</a>
+      </div>
     </div>
+    {{- end}}
+    {{- with .JobForm}}
+    <form class="entry" id="job-form" method="post" action="{{.Action}}">
+      {{with $.Saved}}<p class="ok" role="status">{{.}}</p>{{end}}
+      {{with .Message}}<p class="msg" role="alert">{{.}}</p>{{end}}
+      <div class="e1">
+        <label>Date <input type="date" name="date" value="{{.Date}}" required></label>
+        <div class="fld">
+          <span id="services-label">What did you do?</span>
+          <div class="tok" id="picked">
+            {{- range .Services}}
+            <span class="chip"><input type="hidden" name="service" value="{{.}}">{{.}}<button type="button" aria-label="Remove {{.}}">×</button></span>
+            {{- end}}
+            <input id="service" list="services" aria-labelledby="services-label" autocomplete="off"
+              placeholder="{{if .Services}}Add another…{{else if $.PriceList}}Type a service, like oil{{else}}Type your first service, then Enter{{end}}"
+              {{- if or $.Saved .Message}} autofocus{{end}}>
+          </div>
+          <datalist id="services">
+            {{- range $.PriceList}}
+            <option value="{{.Name}}" data-spent="{{.Parts.Plain}}" data-charged="{{.Charges.Plain}}">
+            {{- end}}
+          </datalist>
+        </div>
+      </div>
+      <div class="e2">
+        <label>Odometer <input name="odometer" inputmode="numeric" value="{{.Odometer}}" placeholder="{{$.Jobs.Odometer}}"></label>
+        <label>I spent ($) <input name="spent" inputmode="decimal" value="{{.Spent}}"></label>
+        <label>I charged ($) <input name="charged" inputmode="decimal" value="{{.Charged}}"></label>
+        <label>Note <input name="note" value="{{.Note}}" placeholder="Optional"></label>
+        <button class="btn pri" type="submit">Add job</button>
+      </div>
+      <input type="hidden" name="spent_typed" value="{{if .SpentTyped}}1{{end}}">
+      <input type="hidden" name="charged_typed" value="{{if .ChargedTyped}}1{{end}}">
+    </form>
+    {{- if $.Jobs.Jobs}}
+    <table class="jobs">
+      <thead><tr><th>Date</th><th>Work done</th><th class="r">Odometer</th><th class="r">Spent</th><th class="r">Charged</th><th class="r">Profit</th></tr></thead>
+      <tbody>
+        {{- range $.Jobs.Jobs}}
+        <tr{{if eq .Number $.SavedNumber}} class="new"{{end}}><td class="nowrap">{{.Date.Format "Jan 2, 2006"}}</td><td>{{.Work}}{{with .Note}}<div class="dim sm">{{.}}</div>{{end}}</td><td class="r num dim">{{.Odometer}}</td><td class="r num">{{.Spent}}</td><td class="r num">{{.Charged}}</td><td class="r num"><b>{{.Profit.Signed}}</b></td></tr>
+        {{- end}}
+      </tbody>
+    </table>
+    {{- else}}
+    <p class="empty dim">Nothing logged for this vehicle yet.</p>
+    {{- end}}
+    <script src="/static/jobs.js" defer></script>
     {{- end}}
     {{- else if .Customers}}
     <p class="empty dim">Pick a vehicle on the left.</p>
