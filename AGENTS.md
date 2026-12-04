@@ -1,3 +1,9 @@
+## Writing in this repo
+
+The repo is public. Its files, commits and issues refer to people by role, such as the mechanic or a customer, and leave out their names, where they live and how to reach them.
+
+Before you write or review code, read `CODING_STANDARDS.md`.
+
 ## Agent skills
 
 ### Issue tracker
