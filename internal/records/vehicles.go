@@ -43,7 +43,7 @@ func (p *Problem) Error() string { return p.Message }
 // ErrNoVehicle is returned for a vehicle that does not exist.
 var ErrNoVehicle = errors.New("records: no such vehicle")
 
-var fourDigits = regexp.MustCompile(`^[0-9]{4}$`)
+var fourDigits = regexp.MustCompile(`^[1-9][0-9]{3}$`)
 
 // tidy trims the spaces around every field and checks the vehicle. It
 // returns a *Problem naming every required field left blank.
