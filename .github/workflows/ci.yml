@@ -1,5 +1,6 @@
-# Runs both test seams on every pull request, and checks formatting and
-# go vet. The HTTP seam and the browser seam are both plain `go test`.
+# Runs both test seams on every pull request, and checks formatting, go vet
+# and shadowed imports. The HTTP seam and the browser seam are both plain
+# `go test`.
 name: CI
 
 on:
@@ -35,6 +36,11 @@ jobs:
 
       - name: Vet
         run: go vet ./...
+
+      - name: Check for shadowed imports
+        # go vet misses a variable that hides an imported package, such as
+        # a variable named time. #28 shipped one.
+        run: go run github.com/go-critic/go-critic/cmd/gocritic@v0.13.0 check -enable importShadow ./...
 
       - name: Test
         # With CI set, the browser test fails instead of skipping when it
