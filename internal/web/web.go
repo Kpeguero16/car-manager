@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"garage/internal/records"
 	"garage/internal/signin"
 )
 
@@ -42,14 +43,15 @@ var Tabs = []Tab{
 
 // Server serves the pages.
 type Server struct {
-	signin *signin.SignIn
-	pages  map[string]*template.Template
-	mux    *http.ServeMux
+	signin  *signin.SignIn
+	records *records.Records
+	pages   map[string]*template.Template
+	mux     *http.ServeMux
 }
 
 // New returns the server for the app.
-func New(s *signin.SignIn) (*Server, error) {
-	srv := &Server{signin: s, pages: map[string]*template.Template{}, mux: http.NewServeMux()}
+func New(s *signin.SignIn, r *records.Records) (*Server, error) {
+	srv := &Server{signin: s, records: r, pages: map[string]*template.Template{}, mux: http.NewServeMux()}
 	for _, name := range []string{"setup", "signin", "shell"} {
 		t, err := template.ParseFS(templateFiles, "templates/layout.html", "templates/"+name+".html")
 		if err != nil {
@@ -57,6 +59,11 @@ func New(s *signin.SignIn) (*Server, error) {
 		}
 		srv.pages[name] = t
 	}
+	vehicles, err := template.ParseFS(templateFiles, "templates/layout.html", "templates/shell.html", "templates/vehicles.html")
+	if err != nil {
+		return nil, err
+	}
+	srv.pages["vehicles"] = vehicles
 	static, err := fs.Sub(staticFiles, "static")
 	if err != nil {
 		return nil, err
@@ -69,7 +76,9 @@ func New(s *signin.SignIn) (*Server, error) {
 	srv.mux.HandleFunc("POST /signin", srv.signIn)
 	srv.mux.Handle("POST /signout", srv.signedIn(http.HandlerFunc(srv.signOut)))
 	srv.mux.Handle("GET /{$}", srv.signedIn(http.RedirectHandler(Tabs[0].Path, http.StatusSeeOther)))
-	for _, tab := range Tabs {
+	srv.vehicleRoutes()
+	// The first tab, "Vehicles & jobs", has its own routes.
+	for _, tab := range Tabs[1:] {
 		srv.mux.Handle("GET "+tab.Path, srv.signedIn(srv.tabPage(tab)))
 	}
 	srv.mux.Handle("/", srv.signedIn(http.NotFoundHandler()))

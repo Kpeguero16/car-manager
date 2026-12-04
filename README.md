@@ -4,7 +4,7 @@
 
 A small, self-hosted app for one mechanic who works on customers' cars. He logs each job, sees what he spent against what he charged, and prints a car's service history.
 
-The design is settled and there is a [clickable prototype](https://khalilpeguero.me/car-manager/). The real app is being built. So far it has the setup screen, sign-in and five empty tabs.
+The design is settled and there is a [clickable prototype](https://khalilpeguero.me/car-manager/). The real app is being built. So far it has the setup screen, sign-in, and the vehicle list, where the mechanic adds, edits and finds vehicles. The other four tabs are empty.
 
 ![The job form above a car's service history](docs/screenshots/cars-and-jobs.png)
 
@@ -135,6 +135,6 @@ Run every test:
 go test ./...
 ```
 
-Tests start the whole app on an empty temporary folder and set its clock. Most send HTTP requests and read the pages that come back. One drives headless Chrome through setup, sign-out and sign-in. It skips when Chrome is missing, except in CI, where it fails.
+Tests start the whole app on an empty temporary folder and set its clock. Most send HTTP requests and read the pages that come back. One drives headless Chrome through setup, sign-out, sign-in, adding vehicles and the search box. It skips when Chrome is missing, except in CI, where it fails.
 
 GitHub Actions runs the tests, `gofmt` and `go vet` on every pull request. They run in a Debian 13 Go image that has Chromium and the tools for converting parts receipts.

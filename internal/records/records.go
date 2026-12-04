@@ -25,6 +25,15 @@ var upgrades = []string{
 		token_hash BLOB PRIMARY KEY,
 		ends_at_ms INTEGER NOT NULL -- Unix time in milliseconds
 	) STRICT;`,
+	`CREATE TABLE vehicles (
+		id       INTEGER PRIMARY KEY,
+		year     INTEGER, -- NULL when the mechanic left it blank
+		make     TEXT NOT NULL,
+		model    TEXT NOT NULL,
+		customer TEXT NOT NULL,
+		plate    TEXT NOT NULL,
+		vin      TEXT NOT NULL
+	) STRICT;`,
 }
 
 // Setting keys.

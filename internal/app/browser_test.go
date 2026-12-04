@@ -12,6 +12,7 @@ import (
 	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/kb"
 
 	"garage/internal/apptest"
 )
@@ -36,7 +37,9 @@ func newChrome(t *testing.T) context.Context {
 	return ctx
 }
 
-func TestInABrowserSetUpSignOutAndSignInAgain(t *testing.T) {
+// TestInABrowserFromAnEmptyApp runs one flow from an empty app, the way the
+// mechanic would: set up, sign out and in again, add vehicles and find one.
+func TestInABrowserFromAnEmptyApp(t *testing.T) {
 	ctx := newChrome(t)
 	a := apptest.New(t)
 
@@ -133,6 +136,75 @@ func TestInABrowserSetUpSignOutAndSignInAgain(t *testing.T) {
 		chromedp.Click(chromedp.CSS(`button[type="submit"]`)),
 	)
 	tabsShown()
+
+	// Add two vehicles from the "+ New vehicle" button.
+	addVehicleInChrome := func(fields map[string]string, heading, subtitle string) {
+		t.Helper()
+		do(
+			chromedp.Click(chromedp.CSS(`a[href="/vehicles/new"]`)),
+			chromedp.WaitVisible(chromedp.CSS(`input[name="make"]`)),
+		)
+		for _, name := range []string{"year", "make", "model", "customer", "plate"} {
+			if fields[name] != "" {
+				do(chromedp.SendKeys(chromedp.CSS(`input[name="`+name+`"]`), fields[name]))
+			}
+		}
+		do(
+			chromedp.Click(chromedp.CSS(`form.vform button[type="submit"]`)),
+			chromedp.WaitVisible(chromedp.CSS(`.phead h2`)),
+		)
+		got, err := chromedp.Run(ctx, chromedp.Text(chromedp.CSS(`.phead`)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(got, heading) || !strings.Contains(got, subtitle) {
+			t.Errorf("the new vehicle's heading reads %q, want %q and %q", got, heading, subtitle)
+		}
+	}
+	addVehicleInChrome(map[string]string{"year": "2014", "make": "Honda", "model": "Accord", "customer": "Marcus Bell", "plate": "KLM-4821"}, "2014 Honda Accord", "Marcus Bell · KLM-4821")
+	addVehicleInChrome(map[string]string{"make": "Ford", "model": "F-150", "customer": "Dee Rowan"}, "Ford F-150", "Dee Rowan")
+
+	// The search box finds a vehicle by its name, its customer or its plate.
+	placeholder, err := chromedp.Run(ctx, chromedp.AttributeValue(chromedp.CSS(`input[type="search"]`), "placeholder"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if placeholder.Value != "Find a vehicle or customer" {
+		t.Errorf("the search box says %q, want \"Find a vehicle or customer\"", placeholder.Value)
+	}
+	shown := func() string {
+		t.Helper()
+		rows, err := chromedp.Run(ctx, chromedp.Evaluate[[]string](`[...document.querySelectorAll(".slist a")].filter(a => a.checkVisibility()).map(a => a.textContent.trim())`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(rows, ", ")
+	}
+	nothingMatches := func() bool {
+		t.Helper()
+		v, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`document.getElementById("find-none").checkVisibility()`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	typed := ""
+	for _, tc := range []struct{ query, want string }{
+		{"", "Ford F-150, 2014 Honda Accord"},
+		{"dee", "Ford F-150"},
+		{"klm-48", "2014 Honda Accord"},
+		{"ACCORD", "2014 Honda Accord"},
+		{"zzz", ""},
+	} {
+		do(chromedp.SendKeys(chromedp.CSS(`input[type="search"]`), strings.Repeat(kb.Backspace, len(typed))+tc.query))
+		typed = tc.query
+		if got := shown(); got != tc.want {
+			t.Errorf("searching %q shows %q, want %q", tc.query, got, tc.want)
+		}
+		if got, want := nothingMatches(), tc.want == ""; got != want {
+			t.Errorf("searching %q: \"Nothing matches.\" shown is %v, want %v", tc.query, got, want)
+		}
+	}
 
 	mu.Lock()
 	defer mu.Unlock()
