@@ -136,6 +136,14 @@ func (s *SignIn) guess(ctx context.Context, password string) (bool, error) {
 		return false, err
 	}
 	now := s.clock.Now()
+	if longest := now.Add(wait(wrong)); waitEnd.After(longest) {
+		// The clock was set back. Wait no longer than the last wrong guess
+		// earned, counted from now.
+		waitEnd = longest
+		if err := s.records.SetWrongGuesses(ctx, wrong, waitEnd); err != nil {
+			return false, err
+		}
+	}
 	if now.Before(waitEnd) {
 		return false, &WaitError{Wait: waitEnd.Sub(now)}
 	}

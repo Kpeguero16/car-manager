@@ -183,4 +183,13 @@ func TestWrongPasswordsAreSlowedDownAfterFiveInARow(t *testing.T) {
 	b = a.Browser()
 	wrong(5)
 	refused("1 minute")
+
+	// A clock set back an hour, as after a time fix at boot, does not make
+	// the wait longer.
+	a.Clock.Advance(-time.Hour)
+	refused("1 minute")
+	a.Clock.Advance(time.Minute)
+	if p := b.SignIn(password); p.Path != "/vehicles" {
+		t.Errorf("a minute after the clock was set back, the right password ended on %s", p.Path)
+	}
 }
