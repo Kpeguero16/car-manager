@@ -1,6 +1,8 @@
-## Writing in this repo
+## People in this repo
 
-The repo is public. Its files, commits and issues refer to people by role, such as the mechanic or a customer, and leave out their names, where they live and how to reach them.
+The repo is public. Its files, commits and issues refer to the mechanic and his customers by role, and leave out their names, where they live and how to reach them. Test data uses made-up names.
+
+## Code
 
 Before you write or review code, read `CODING_STANDARDS.md`.
 
