@@ -1,0 +1,13 @@
+{{define "title"}}{{.Tab.Name}}{{end}}
+{{define "body"}}
+<header class="top">
+  <span class="brand">Garage</span>
+  <nav class="tabs" aria-label="Tabs">
+    {{- range .Tabs}}
+    <a class="tab{{if eq .Path $.Tab.Path}} on{{end}}" href="{{.Path}}"{{if eq .Path $.Tab.Path}} aria-current="page"{{end}}>{{.Name}}</a>
+    {{- end}}
+  </nav>
+  <form method="post" action="/signout"><button class="btn" type="submit">Sign out</button></form>
+</header>
+<main class="body" aria-label="{{.Tab.Name}}"></main>
+{{end}}

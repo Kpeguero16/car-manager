@@ -1,0 +1,12 @@
+{{define "title"}}Sign in{{end}}
+{{define "body"}}
+<main class="gate">
+  <form class="card" method="post" action="/signin">
+    <span class="brand">Garage</span>
+    <h1>Sign in</h1>
+    {{with .Message}}<p class="msg" role="alert">{{.}}</p>{{end}}
+    <label>Password <input type="password" name="password" autocomplete="current-password" required autofocus></label>
+    <button class="btn pri" type="submit">Sign in</button>
+  </form>
+</main>
+{{end}}

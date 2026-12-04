@@ -1,0 +1,15 @@
+{{define "title"}}Set up{{end}}
+{{define "body"}}
+<main class="gate">
+  <form class="card" method="post" action="/setup">
+    <span class="brand">Garage</span>
+    <h1>Set up the app</h1>
+    <p class="dim">Choose the password you will sign in with, and type the name that goes on your printouts.</p>
+    {{with .Message}}<p class="msg" role="alert">{{.}}</p>{{end}}
+    <label>Password <input type="password" name="password" autocomplete="new-password" required minlength="8" autofocus></label>
+    <label>Password again <input type="password" name="confirm" autocomplete="new-password" required minlength="8"></label>
+    <label>Name on printouts <input type="text" name="name" value="{{.Name}}" required></label>
+    <button class="btn pri" type="submit">Start</button>
+  </form>
+</main>
+{{end}}

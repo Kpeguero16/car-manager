@@ -1,0 +1,56 @@
+// Package app puts the modules together into one HTTP handler.
+package app
+
+import (
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+
+	"garage/internal/clock"
+	"garage/internal/records"
+	"garage/internal/signin"
+	"garage/internal/web"
+)
+
+// DatabaseFile is the name of the database file in the data folder.
+const DatabaseFile = "garage.db"
+
+// Config says where the app keeps its data and which clock it reads.
+type Config struct {
+	DataDir string
+	Clock   clock.Clock
+}
+
+// App is the whole garage manager, ready to serve.
+type App struct {
+	records *records.Records
+	web     *web.Server
+}
+
+// New opens the database in cfg.DataDir, creating the folder and the file if
+// they are missing, and upgrades the database.
+func New(cfg Config) (*App, error) {
+	if cfg.Clock == nil {
+		cfg.Clock = clock.System{}
+	}
+	if err := os.MkdirAll(cfg.DataDir, 0o750); err != nil {
+		return nil, fmt.Errorf("make the data folder: %w", err)
+	}
+	r, err := records.Open(filepath.Join(cfg.DataDir, DatabaseFile))
+	if err != nil {
+		return nil, err
+	}
+	w, err := web.New(signin.New(r, cfg.Clock))
+	if err != nil {
+		r.Close()
+		return nil, err
+	}
+	return &App{records: r, web: w}, nil
+}
+
+// Handler serves every page of the app.
+func (a *App) Handler() http.Handler { return a.web }
+
+// Close closes the database.
+func (a *App) Close() error { return a.records.Close() }

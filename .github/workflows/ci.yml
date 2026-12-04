@@ -1,0 +1,43 @@
+# Runs both test seams on every pull request, and checks formatting and
+# go vet. The HTTP seam and the browser seam are both plain `go test`.
+name: CI
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    # Debian 13 with Go, the base the app's image will use. The first step
+    # adds Chromium for the browser seam, and the two tools that will convert
+    # parts receipts.
+    container: golang:1.26-trixie
+    steps:
+      - name: Install Chromium, libvips-tools and poppler-utils
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends chromium libvips-tools poppler-utils
+
+      - uses: actions/checkout@v5
+
+      - name: Check formatting
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "These files need gofmt:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        # With CI set, the browser test fails instead of skipping when it
+        # cannot start Chromium.
+        env:
+          CI: "true"
+        run: go test ./...
