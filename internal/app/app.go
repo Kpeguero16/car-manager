@@ -2,6 +2,8 @@
 package app
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -20,6 +22,8 @@ const DatabaseFile = "garage.db"
 type Config struct {
 	DataDir string
 	Clock   clock.Clock
+	// Version is the app's version, shown on the Settings tab.
+	Version string
 }
 
 // App is the whole garage manager, ready to serve.
@@ -46,6 +50,7 @@ func New(cfg Config) (*App, error) {
 		r.Close()
 		return nil, err
 	}
+	w.Version = cfg.Version
 	return &App{records: r, web: w}, nil
 }
 
@@ -54,3 +59,21 @@ func (a *App) Handler() http.Handler { return a.web }
 
 // Close closes the database.
 func (a *App) Close() error { return a.records.Close() }
+
+// ResetPassword removes the password and every session from the database in
+// dataDir, for a mechanic who forgot the password. It does not create a
+// database, and the app may be running while it does this.
+func ResetPassword(ctx context.Context, dataDir string) error {
+	path := filepath.Join(dataDir, DatabaseFile)
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("there is no database at %s; check the data folder", path)
+	} else if err != nil {
+		return err
+	}
+	r, err := records.Open(path)
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	return signin.New(r, clock.System{}).Reset(ctx)
+}

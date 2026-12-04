@@ -126,3 +126,17 @@ h2 { font-size: 19px; letter-spacing: -.01em; margin: 0; }
 .f2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .f3 { display: grid; grid-template-columns: 80px 1fr 1fr; gap: 10px; }
 .row { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+
+/* The Settings tab: one panel per form, in a column. */
+.settings { max-width: 440px; display: grid; gap: 14px; }
+.settings p { margin: 0; }
+.panel {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  display: grid;
+  gap: 10px;
+}
+.panel h2 { font-size: 15px; letter-spacing: normal; margin: 0; }
+.panel .btn { justify-self: start; }
+.ok { color: var(--foreground); background: var(--muted); border-radius: 7px; padding: 6px 10px; font-weight: 500; }

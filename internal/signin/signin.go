@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -24,6 +25,13 @@ const (
 	SessionLength = 30 * 24 * time.Hour
 	// MinPasswordLength is the fewest characters a password may have.
 	MinPasswordLength = 8
+
+	// After FreeGuesses wrong passwords in a row, each further guess waits
+	// FirstWait, and each wrong guess after that doubles the wait, up to
+	// LongestWait.
+	FreeGuesses = 5
+	FirstWait   = time.Minute
+	LongestWait = 15 * time.Minute
 )
 
 // Problem is a mistake on a form, with the message to show the mechanic.
@@ -37,8 +45,21 @@ var (
 	ErrPasswordsDiffer = &Problem{"The two passwords don't match."}
 	ErrNoName          = &Problem{"Type the name that goes on your printouts."}
 	ErrWrongPassword   = &Problem{"That password is wrong."}
+	ErrWrongCurrent    = &Problem{"The current password is wrong."}
 	ErrAlreadySetUp    = errors.New("signin: the app is already set up")
 )
+
+// WaitError is returned for a password typed while wrong guesses are slowed
+// down. The password was not checked.
+type WaitError struct{ Wait time.Duration }
+
+func (e *WaitError) Error() string {
+	minutes := int((e.Wait + time.Minute - 1) / time.Minute)
+	if minutes == 1 {
+		return "Too many wrong passwords. Try again in 1 minute."
+	}
+	return fmt.Sprintf("Too many wrong passwords. Try again in %d minutes.", minutes)
+}
 
 // Session is a signed-in browser. Token goes in its cookie.
 type Session struct {
@@ -50,6 +71,10 @@ type Session struct {
 type SignIn struct {
 	records *records.Records
 	clock   clock.Clock
+
+	// guessing lets one password check run at a time, so that guesses sent
+	// together cannot slip past the count of wrong ones.
+	guessing sync.Mutex
 }
 
 // New returns the sign-in module.
@@ -85,20 +110,18 @@ func (s *SignIn) SetUp(ctx context.Context, password, confirm, name string) (Ses
 	} else if err != nil {
 		return Session{}, err
 	}
+	// A wrong guess still being checked when the reset command ran can store
+	// a wait after the reset cleared it. The new password starts with none.
+	if err := s.records.SetWrongGuesses(ctx, 0, time.Time{}); err != nil {
+		return Session{}, err
+	}
 	return s.startSession(ctx)
 }
 
 // SignIn starts a session when password is right, and returns
 // ErrWrongPassword when it is not.
 func (s *SignIn) SignIn(ctx context.Context, password string) (Session, error) {
-	hash, ok, err := s.records.PasswordHash(ctx)
-	if err != nil {
-		return Session{}, err
-	}
-	if !ok {
-		return Session{}, ErrWrongPassword
-	}
-	right, err := checkPassword(hash, password)
+	right, err := s.guess(ctx, password)
 	if err != nil {
 		return Session{}, err
 	}
@@ -106,6 +129,58 @@ func (s *SignIn) SignIn(ctx context.Context, password string) (Session, error) {
 		return Session{}, ErrWrongPassword
 	}
 	return s.startSession(ctx)
+}
+
+// guess checks password against the stored hash and counts wrong guesses. It
+// returns a *WaitError without checking while the mechanic has to wait.
+func (s *SignIn) guess(ctx context.Context, password string) (bool, error) {
+	s.guessing.Lock()
+	defer s.guessing.Unlock()
+	wrong, waitEnd, err := s.records.WrongGuesses(ctx)
+	if err != nil {
+		return false, err
+	}
+	now := s.clock.Now()
+	if longest := now.Add(wait(wrong)); waitEnd.After(longest) {
+		// The clock was set back. Wait no longer than the last wrong guess
+		// earned, counted from now.
+		waitEnd = longest
+		if err := s.records.SetWrongGuesses(ctx, wrong, waitEnd); err != nil {
+			return false, err
+		}
+	}
+	if now.Before(waitEnd) {
+		return false, &WaitError{Wait: waitEnd.Sub(now)}
+	}
+	hash, ok, err := s.records.PasswordHash(ctx)
+	if err != nil || !ok {
+		return false, err
+	}
+	right, err := checkPassword(hash, password)
+	if err != nil {
+		return false, err
+	}
+	if right {
+		if wrong > 0 {
+			err = s.records.SetWrongGuesses(ctx, 0, time.Time{})
+		}
+		return true, err
+	}
+	wrong++
+	return false, s.records.SetWrongGuesses(ctx, wrong, now.Add(wait(wrong)))
+}
+
+// wait is how long the mechanic waits after the given number of wrong
+// guesses in a row.
+func wait(wrong int) time.Duration {
+	if wrong < FreeGuesses {
+		return 0
+	}
+	w := FirstWait
+	for i := FreeGuesses; i < wrong && w < LongestWait; i++ {
+		w *= 2
+	}
+	return min(w, LongestWait)
 }
 
 func (s *SignIn) startSession(ctx context.Context) (Session, error) {
@@ -202,4 +277,50 @@ func checkPassword(hash, password string) (bool, error) {
 	}
 	got := argon2.IDKey([]byte(password), salt, time, memory, threads, uint32(len(want)))
 	return subtle.ConstantTimeCompare(got, want) == 1, nil
+}
+
+// PrintoutName returns the name on printouts, the one typed on the setup
+// screen. It is "" before setup.
+func (s *SignIn) PrintoutName(ctx context.Context) (string, error) {
+	return s.records.PrintoutName(ctx)
+}
+
+// SetPrintoutName changes the name on printouts. It returns ErrNoName for a
+// blank name.
+func (s *SignIn) SetPrintoutName(ctx context.Context, name string) error {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return ErrNoName
+	}
+	return s.records.SetPrintoutName(ctx, name)
+}
+
+// ChangePassword replaces the password and ends every session except the one
+// token belongs to. It needs the current password, which counts as a guess,
+// and returns a *Problem for a mistake on the form.
+func (s *SignIn) ChangePassword(ctx context.Context, token, current, password, confirm string) error {
+	right, err := s.guess(ctx, current)
+	if err != nil {
+		return err
+	}
+	switch {
+	case !right:
+		return ErrWrongCurrent
+	case utf8.RuneCountInString(password) < MinPasswordLength:
+		return ErrShortPassword
+	case password != confirm:
+		return ErrPasswordsDiffer
+	}
+	newHash, err := hashPassword(password)
+	if err != nil {
+		return err
+	}
+	return s.records.ChangePassword(ctx, newHash, tokenHash(token))
+}
+
+// Reset removes the password and signs out every browser, so that the app
+// shows the setup screen again. The name on printouts stays and fills in the
+// setup screen.
+func (s *SignIn) Reset(ctx context.Context) error {
+	return s.records.ResetPassword(ctx)
 }

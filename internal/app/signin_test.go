@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -134,5 +135,61 @@ func TestTwoBrowsersCanBeSignedInAndSignOutEndsOnlyThatBrowser(t *testing.T) {
 	}
 	if p := second.Get("/vehicles"); p.Path != "/vehicles" {
 		t.Errorf("signing out the first browser signed out the second; it ended on %s", p.Path)
+	}
+}
+
+func TestWrongPasswordsAreSlowedDownAfterFiveInARow(t *testing.T) {
+	a, _ := setUp(t)
+	b := a.Browser()
+	wrong := func(n int) {
+		t.Helper()
+		for i := 0; i < n; i++ {
+			if p := b.SignIn("wrong horse"); p.Status != http.StatusUnauthorized {
+				t.Fatalf("wrong guess %d got status %d, want 401", i+1, p.Status)
+			}
+		}
+	}
+	refused := func(wait string) {
+		t.Helper()
+		p := b.SignIn(password)
+		if p.Status != http.StatusTooManyRequests || sessionCookie(p) != "" {
+			t.Fatalf("got status %d and cookie %q, want the guess refused with 429", p.Status, sessionCookie(p))
+		}
+		p.Shows(t, "Too many wrong passwords. Try again in "+wait+".")
+	}
+
+	wrong(5)
+	refused("1 minute")
+	a.Clock.Advance(59 * time.Second)
+	refused("1 minute")
+
+	a.Clock.Advance(time.Second)
+
+	// A guess refused during a wait does not count. Each wrong guess after a
+	// wait doubles it, up to 15 minutes.
+	for _, wait := range []int{2, 4, 8, 15} {
+		wrong(1)
+		refused(fmt.Sprintf("%d minutes", wait))
+		a.Clock.Advance(time.Duration(wait)*time.Minute - time.Second)
+		refused("1 minute")
+		a.Clock.Advance(time.Second)
+	}
+	if p := b.SignIn(password); p.Path != "/vehicles" {
+		t.Fatalf("after the 15-minute wait, the right password ended on %s", p.Path)
+	}
+
+	// The right password reset the count: five more wrong guesses wait one
+	// minute again.
+	b = a.Browser()
+	wrong(5)
+	refused("1 minute")
+
+	// A clock set back an hour, as after a time fix at boot, does not make
+	// the wait longer.
+	a.Clock.Advance(-time.Hour)
+	refused("1 minute")
+	a.Clock.Advance(time.Minute)
+	if p := b.SignIn(password); p.Path != "/vehicles" {
+		t.Errorf("a minute after the clock was set back, the right password ended on %s", p.Path)
 	}
 }

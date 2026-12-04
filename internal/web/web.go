@@ -47,6 +47,9 @@ type Server struct {
 	records *records.Records
 	pages   map[string]*template.Template
 	mux     *http.ServeMux
+
+	// Version is the app's version, shown on the Settings tab.
+	Version string
 }
 
 // New returns the server for the app.
@@ -77,8 +80,14 @@ func New(s *signin.SignIn, r *records.Records) (*Server, error) {
 	srv.mux.Handle("POST /signout", srv.signedIn(http.HandlerFunc(srv.signOut)))
 	srv.mux.Handle("GET /{$}", srv.signedIn(http.RedirectHandler(Tabs[0].Path, http.StatusSeeOther)))
 	srv.vehicleRoutes()
-	// The first tab, "Vehicles & jobs", has its own routes.
+	if err := srv.addSettings(); err != nil {
+		return nil, err
+	}
+	// The first tab, "Vehicles & jobs", and Settings have their own routes.
 	for _, tab := range Tabs[1:] {
+		if tab.Path == settingsPath {
+			continue
+		}
 		srv.mux.Handle("GET "+tab.Path, srv.signedIn(srv.tabPage(tab)))
 	}
 	srv.mux.Handle("/", srv.signedIn(http.NotFoundHandler()))
@@ -161,7 +170,13 @@ type formPage struct {
 }
 
 func (s *Server) setupPage(w http.ResponseWriter, r *http.Request) {
-	s.render(w, r, http.StatusOK, "setup", formPage{MinPasswordLength: signin.MinPasswordLength})
+	// After a password reset, the name on printouts is still stored.
+	name, err := s.signin.PrintoutName(r.Context())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.render(w, r, http.StatusOK, "setup", formPage{Name: name, MinPasswordLength: signin.MinPasswordLength})
 }
 
 func (s *Server) setUp(w http.ResponseWriter, r *http.Request) {
@@ -196,7 +211,12 @@ func (s *Server) signInPage(w http.ResponseWriter, r *http.Request) {
 func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 	session, err := s.signin.SignIn(r.Context(), r.PostFormValue("password"))
 	var problem *signin.Problem
+	var wait *signin.WaitError
 	switch {
+	case errors.As(err, &wait):
+		w.Header().Set("Retry-After", retryAfter(wait))
+		s.render(w, r, http.StatusTooManyRequests, "signin", formPage{Message: wait.Error()})
+		return
 	case errors.As(err, &problem):
 		s.render(w, r, http.StatusUnauthorized, "signin", formPage{Message: problem.Message})
 		return

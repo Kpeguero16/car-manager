@@ -22,6 +22,9 @@ import (
 // Start is the date the test clock starts on.
 var Start = time.Date(2026, time.November, 21, 9, 0, 0, 0, time.UTC)
 
+// Version is the version the app under test reports.
+const Version = "1.2.3-test"
+
 // App is a running app.
 type App struct {
 	URL     string
@@ -43,7 +46,7 @@ func New(t testing.TB) *App {
 // data. It stops when the test ends.
 func StartIn(t testing.TB, dataDir string, c *clock.Manual) *App {
 	t.Helper()
-	a, err := app.New(app.Config{DataDir: dataDir, Clock: c})
+	a, err := app.New(app.Config{DataDir: dataDir, Clock: c, Version: Version})
 	if err != nil {
 		t.Fatalf("start the app: %v", err)
 	}

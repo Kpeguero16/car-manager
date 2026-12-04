@@ -196,3 +196,138 @@ func (r *Records) RemoveSessionsEndedBy(ctx context.Context, t time.Time) error 
 	}
 	return nil
 }
+
+// PrintoutName returns the name on printouts, or "" when none is set.
+func (r *Records) PrintoutName(ctx context.Context) (string, error) {
+	var name string
+	err := r.db.QueryRowContext(ctx, "SELECT value FROM settings WHERE key = ?", keyPrintoutName).Scan(&name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("records: read the name on printouts: %w", err)
+	}
+	return name, nil
+}
+
+// SetPrintoutName stores the name on printouts.
+func (r *Records) SetPrintoutName(ctx context.Context, name string) error {
+	if err := setSetting(ctx, r.db, keyPrintoutName, name); err != nil {
+		return fmt.Errorf("records: save the name on printouts: %w", err)
+	}
+	return nil
+}
+
+// ChangePassword stores a new password hash and removes every session except
+// the one whose token hash is keep.
+func (r *Records) ChangePassword(ctx context.Context, passwordHash string, keep []byte) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("records: change the password: %w", err)
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, "UPDATE settings SET value = ? WHERE key = ?", passwordHash, keyPasswordHash)
+	if err != nil {
+		return fmt.Errorf("records: change the password: %w", err)
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return fmt.Errorf("records: change the password: %w", err)
+	} else if n == 0 {
+		// The reset command removed the password after it was checked.
+		return errors.New("records: change the password: no password is set")
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE token_hash != ?", keep); err != nil {
+		return fmt.Errorf("records: change the password: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("records: change the password: %w", err)
+	}
+	return nil
+}
+
+// Setting keys for the slowdown of wrong guesses.
+const (
+	keyWrongGuesses   = "wrong_guesses"
+	keyGuessesWaitEnd = "guesses_wait_ends_at_ms"
+)
+
+// WrongGuesses returns how many wrong passwords were typed in a row and when
+// the current wait ends. Both are zero when nothing was guessed wrong.
+func (r *Records) WrongGuesses(ctx context.Context) (int, time.Time, error) {
+	rows, err := r.db.QueryContext(ctx, "SELECT key, value FROM settings WHERE key IN (?, ?)", keyWrongGuesses, keyGuessesWaitEnd)
+	if err != nil {
+		return 0, time.Time{}, fmt.Errorf("records: read the wrong guesses: %w", err)
+	}
+	defer rows.Close()
+	var count int
+	var waitEnd time.Time
+	for rows.Next() {
+		var key string
+		var value int64
+		if err := rows.Scan(&key, &value); err != nil {
+			return 0, time.Time{}, fmt.Errorf("records: read the wrong guesses: %w", err)
+		}
+		if key == keyWrongGuesses {
+			count = int(value)
+		} else {
+			waitEnd = time.UnixMilli(value)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return 0, time.Time{}, fmt.Errorf("records: read the wrong guesses: %w", err)
+	}
+	return count, waitEnd, nil
+}
+
+// SetWrongGuesses stores how many wrong passwords were typed in a row and
+// when the current wait ends. A count of zero clears both.
+func (r *Records) SetWrongGuesses(ctx context.Context, count int, waitEnd time.Time) error {
+	if count == 0 {
+		if _, err := r.db.ExecContext(ctx, "DELETE FROM settings WHERE key IN (?, ?)", keyWrongGuesses, keyGuessesWaitEnd); err != nil {
+			return fmt.Errorf("records: clear the wrong guesses: %w", err)
+		}
+		return nil
+	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("records: save the wrong guesses: %w", err)
+	}
+	defer tx.Rollback()
+	for key, value := range map[string]int64{keyWrongGuesses: int64(count), keyGuessesWaitEnd: waitEnd.UnixMilli()} {
+		if err := setSetting(ctx, tx, key, fmt.Sprint(value)); err != nil {
+			return fmt.Errorf("records: save the wrong guesses: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("records: save the wrong guesses: %w", err)
+	}
+	return nil
+}
+
+// ResetPassword removes the password, every session and the count of wrong
+// guesses. The name on printouts and the records stay.
+func (r *Records) ResetPassword(ctx context.Context) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("records: reset the password: %w", err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, "DELETE FROM settings WHERE key IN (?, ?, ?)", keyPasswordHash, keyWrongGuesses, keyGuessesWaitEnd); err != nil {
+		return fmt.Errorf("records: reset the password: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM sessions"); err != nil {
+		return fmt.Errorf("records: reset the password: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("records: reset the password: %w", err)
+	}
+	return nil
+}
+
+// setSetting stores one setting, replacing any earlier value.
+func setSetting(ctx context.Context, db interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}, key, value string) error {
+	_, err := db.ExecContext(ctx, "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", key, value)
+	return err
+}
