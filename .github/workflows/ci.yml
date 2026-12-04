@@ -13,8 +13,8 @@ jobs:
     runs-on: ubuntu-latest
     # Debian 13 with Go, the base the app's image will use. The first step
     # installs Chromium, which stands in for Chrome in the browser seam, and
-    # the two tools that will convert parts receipts. It runs on every job,
-    # until the app's own image can hold them.
+    # the two tools that will convert parts receipts. It runs on every CI
+    # run, until the app's own image can hold them.
     container: golang:1.26-trixie
     steps:
       - name: Install Chromium, libvips-tools and poppler-utils

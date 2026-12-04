@@ -18,8 +18,8 @@ import (
 // DatabaseFile is the name of the database file in the data folder.
 const DatabaseFile = "garage.db"
 
-// Config says where the app keeps its data and which clock it reads. Both
-// are required.
+// Config says where the app keeps its data and which clock it reads. DataDir
+// and Clock are required.
 type Config struct {
 	DataDir string
 	Clock   clock.Clock

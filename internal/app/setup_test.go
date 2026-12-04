@@ -30,7 +30,7 @@ func TestEveryAddressLeadsToSetupWhileNoPasswordIsSet(t *testing.T) {
 	}
 }
 
-func TestSetupRefusesAShortPasswordPasswordsThatDoNotMatchAndNoName(t *testing.T) {
+func TestSetupRefusesAFormWithAMistake(t *testing.T) {
 	for _, tc := range []struct {
 		name, password, confirm, printoutName, message string
 	}{
@@ -66,6 +66,7 @@ func TestSetupSignsInAndShowsTheFiveTabs(t *testing.T) {
 	}
 	p.Shows(t, tabs...)
 	p.Shows(t, "Sign out")
+	// Setup landed on the first tab. Open the other four.
 	for _, path := range tabPaths[1:] {
 		p := b.Get(path)
 		if p.Path != path || p.Status != http.StatusOK {

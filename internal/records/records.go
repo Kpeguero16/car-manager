@@ -140,32 +140,27 @@ func (r *Records) PasswordHash(ctx context.Context) (string, bool, error) {
 // SetUp stores the first password hash and the name on printouts. It returns
 // ErrAlreadySetUp and changes nothing when a password is already set.
 func (r *Records) SetUp(ctx context.Context, passwordHash, printoutName string) error {
-	err := r.setUp(ctx, passwordHash, printoutName)
-	if err != nil && !errors.Is(err, ErrAlreadySetUp) {
-		return fmt.Errorf("records: set up: %w", err)
-	}
-	return err
-}
-
-func (r *Records) setUp(ctx context.Context, passwordHash, printoutName string) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return fmt.Errorf("records: set up: %w", err)
 	}
 	defer tx.Rollback()
 	res, err := tx.ExecContext(ctx, "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO NOTHING", keyPasswordHash, passwordHash)
 	if err != nil {
-		return err
+		return fmt.Errorf("records: set up: %w", err)
 	}
 	if n, err := res.RowsAffected(); err != nil {
-		return err
+		return fmt.Errorf("records: set up: %w", err)
 	} else if n == 0 {
 		return ErrAlreadySetUp
 	}
 	if _, err := tx.ExecContext(ctx, "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", keyPrintoutName, printoutName); err != nil {
-		return err
+		return fmt.Errorf("records: set up: %w", err)
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("records: set up: %w", err)
+	}
+	return nil
 }
 
 // AddSession stores a session that ends at ends.
