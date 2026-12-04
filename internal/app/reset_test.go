@@ -32,6 +32,11 @@ func garage(t *testing.T, args ...string) string {
 func TestTheResetCommandLeadsBackToSetupWithTheNameKept(t *testing.T) {
 	a, b := setUp(t)
 	b.Post("/settings/name", url.Values{"name": {"Elm Road Motors"}})
+	addVehicle(t, b, accord)
+	before := vehicleList(t, b.Get("/vehicles"))
+	if len(before) == 0 {
+		t.Fatal("the vehicle list is empty before the reset")
+	}
 	other := a.Browser()
 	other.SignIn(password)
 	for i := 0; i < 5; i++ {
@@ -52,6 +57,9 @@ func TestTheResetCommandLeadsBackToSetupWithTheNameKept(t *testing.T) {
 	}
 
 	b.SetUp("battery staple", "Elm Road Motors")
+	if after := vehicleList(t, b.Get("/vehicles")); !sameList(after, before) {
+		t.Errorf("the reset changed the vehicle list from %v to %v", before, after)
+	}
 	if p := other.Get("/vehicles"); p.Path != "/signin" {
 		t.Errorf("a browser signed in before the reset opens /vehicles after the new setup; it ended on %s", p.Path)
 	}
