@@ -20,7 +20,7 @@ func TestEveryAddressLeadsToSetupWhileNoPasswordIsSet(t *testing.T) {
 	a := apptest.New(t)
 	b := a.Browser()
 	for _, path := range slices.Concat([]string{"/", "/signin", "/no-such-page"}, tabPaths) {
-		p := b.Get(path)
+		p := b.Follow(path)
 		if p.Path != "/setup" || p.Status != http.StatusOK {
 			t.Errorf("GET %s ended on %s with status %d, want /setup with 200", path, p.Path, p.Status)
 			continue
@@ -50,7 +50,7 @@ func TestSetupRefusesAFormWithAMistake(t *testing.T) {
 				t.Errorf("the name on printouts was not kept in the form")
 			}
 			// Nothing was saved, so the app still asks for setup.
-			if p := b.Get("/vehicles"); p.Path != "/setup" {
+			if p := b.Follow("/vehicles"); p.Path != "/setup" {
 				t.Errorf("after a refused setup, /vehicles ended on %s, want /setup", p.Path)
 			}
 		})
@@ -68,7 +68,7 @@ func TestSetupSignsInAndShowsTheFiveTabs(t *testing.T) {
 	p.Shows(t, "Sign out")
 	// Setup landed on the first tab. Open the other four.
 	for _, path := range tabPaths[1:] {
-		p := b.Get(path)
+		p := b.Follow(path)
 		if p.Path != path || p.Status != http.StatusOK {
 			t.Errorf("GET %s ended on %s with status %d", path, p.Path, p.Status)
 		}

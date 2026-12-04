@@ -47,7 +47,7 @@ func TestTheResetCommandLeadsBackToSetupWithTheNameKept(t *testing.T) {
 	garage(t, "reset-password", "-data", a.DataDir)
 
 	for _, br := range []*apptest.Browser{b, other, a.Browser()} {
-		p := br.Get("/vehicles")
+		p := br.Follow("/vehicles")
 		if p.Path != "/setup" {
 			t.Fatalf("after the reset, /vehicles ended on %s, want /setup", p.Path)
 		}
@@ -60,7 +60,7 @@ func TestTheResetCommandLeadsBackToSetupWithTheNameKept(t *testing.T) {
 	if after := vehicleList(t, b.Get("/vehicles")); !sameList(after, before) {
 		t.Errorf("the reset changed the vehicle list from %v to %v", before, after)
 	}
-	if p := other.Get("/vehicles"); p.Path != "/signin" {
+	if p := other.Follow("/vehicles"); p.Path != "/signin" {
 		t.Errorf("a browser signed in before the reset opens /vehicles after the new setup; it ended on %s", p.Path)
 	}
 	if p := a.Browser().SignIn(password); p.Path != "/signin" {

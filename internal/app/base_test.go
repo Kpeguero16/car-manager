@@ -53,7 +53,7 @@ func TestAPostFromAnotherOriginIsRefused(t *testing.T) {
 			if p := b.PostFrom(origin, "/setup", form); p.Status != http.StatusForbidden {
 				t.Errorf("setup from origin %q got status %d, want 403", origin, p.Status)
 			}
-			if p := b.Get("/vehicles"); p.Path != "/setup" {
+			if p := b.Follow("/vehicles"); p.Path != "/setup" {
 				t.Fatalf("the refused setup was saved anyway; /vehicles ended on %s", p.Path)
 			}
 
@@ -61,7 +61,7 @@ func TestAPostFromAnotherOriginIsRefused(t *testing.T) {
 			if p := b.PostFrom(origin, "/signout", nil); p.Status != http.StatusForbidden {
 				t.Errorf("sign out from origin %q got status %d, want 403", origin, p.Status)
 			}
-			if p := b.Get("/vehicles"); p.Path != "/vehicles" {
+			if p := b.Follow("/vehicles"); p.Path != "/vehicles" {
 				t.Errorf("the refused sign out signed the browser out")
 			}
 			if p := a.Browser().PostFrom(origin, "/signin", url.Values{"password": {password}}); p.Status != http.StatusForbidden || sessionCookie(p) != "" {
@@ -77,11 +77,7 @@ func everyPage(t *testing.T) ([]apptest.Page, *apptest.Browser) {
 	t.Helper()
 	var pages []apptest.Page
 	open := func(b *apptest.Browser, path string) {
-		p := b.Get(path)
-		if p.Path != path {
-			t.Fatalf("GET %s ended on %s", path, p.Path)
-		}
-		pages = append(pages, p)
+		pages = append(pages, b.Get(path))
 	}
 	open(apptest.New(t).Browser(), "/setup")
 	a, b := setUp(t)
@@ -143,7 +139,7 @@ func TestTheDatabaseUsesWriteAheadLogModeAndSurvivesARestart(t *testing.T) {
 	a.Stop()
 	again := apptest.StartIn(t, a.DataDir, a.Clock)
 	b := again.Browser()
-	if p := b.Get("/vehicles"); p.Path != "/signin" {
+	if p := b.Follow("/vehicles"); p.Path != "/signin" {
 		t.Errorf("after a restart, /vehicles ended on %s, want /signin", p.Path)
 	}
 	if p := b.SignIn(password); p.Path != "/vehicles" {

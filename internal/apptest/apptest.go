@@ -95,8 +95,24 @@ type Page struct {
 	Cookies []string
 }
 
-// Get opens path.
+// Get opens path and fails the test if a redirect sends the browser to
+// another page. A test that checks where a redirect goes uses Follow.
 func (b *Browser) Get(path string) Page {
+	b.app.t.Helper()
+	p := b.Follow(path)
+	want, err := url.Parse(path)
+	if err != nil {
+		b.app.t.Fatal(err)
+	}
+	if p.Path != want.Path {
+		b.app.t.Fatalf("GET %s ended on %s", path, p.Path)
+	}
+	return p
+}
+
+// Follow opens path, follows any redirect and returns the page it ends on.
+// The test checks the page's Path itself.
+func (b *Browser) Follow(path string) Page {
 	b.app.t.Helper()
 	req, err := http.NewRequest(http.MethodGet, b.app.URL+path, nil)
 	if err != nil {

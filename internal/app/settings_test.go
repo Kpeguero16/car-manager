@@ -56,7 +56,7 @@ func TestChangingThePasswordSignsOutEveryOtherBrowser(t *testing.T) {
 		}
 		p.Shows(t, tc.message)
 	}
-	if p := other.Get("/vehicles"); p.Path != "/vehicles" {
+	if p := other.Follow("/vehicles"); p.Path != "/vehicles" {
 		t.Fatalf("a refused change signed the other browser out")
 	}
 
@@ -65,10 +65,10 @@ func TestChangingThePasswordSignsOutEveryOtherBrowser(t *testing.T) {
 		t.Fatalf("changing the password ended on %s", p.Path)
 	}
 	p.Shows(t, "Changed the password. Every other browser is signed out.")
-	if p := b.Get("/vehicles"); p.Path != "/vehicles" {
+	if p := b.Follow("/vehicles"); p.Path != "/vehicles" {
 		t.Errorf("the browser that changed the password was signed out")
 	}
-	if p := other.Get("/vehicles"); p.Path != "/signin" {
+	if p := other.Follow("/vehicles"); p.Path != "/signin" {
 		t.Errorf("the other browser is still signed in; /vehicles ended on %s", p.Path)
 	}
 	if p := a.Browser().SignIn(password); p.Path != "/signin" {

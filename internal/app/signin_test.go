@@ -29,7 +29,7 @@ func TestARequestWithoutASessionGetsTheSignInPage(t *testing.T) {
 	a, _ := setUp(t)
 	b := a.Browser()
 	for _, path := range slices.Concat([]string{"/", "/setup", "/no-such-page"}, tabPaths) {
-		p := b.Get(path)
+		p := b.Follow(path)
 		if p.Path != "/signin" || p.Status != http.StatusOK {
 			t.Errorf("GET %s with no session ended on %s with status %d, want /signin with 200", path, p.Path, p.Status)
 		}
@@ -48,7 +48,7 @@ func TestTheRightPasswordSignsInAndAWrongOneShowsAMessage(t *testing.T) {
 	}
 	p.Shows(t, "That password is wrong.")
 	p.Lacks(t, "Sign out")
-	if p := b.Get("/vehicles"); p.Path != "/signin" {
+	if p := b.Follow("/vehicles"); p.Path != "/signin" {
 		t.Errorf("after a wrong password, /vehicles ended on %s", p.Path)
 	}
 
@@ -101,11 +101,11 @@ func TestTheSessionEnds30DaysAfterSignIn(t *testing.T) {
 	}
 
 	a.Clock.Advance(30*24*time.Hour - time.Millisecond)
-	if p := b.Get("/vehicles"); p.Path != "/vehicles" {
+	if p := b.Follow("/vehicles"); p.Path != "/vehicles" {
 		t.Fatalf("one millisecond before 30 days, /vehicles ended on %s", p.Path)
 	}
 	a.Clock.Advance(time.Millisecond)
-	if p := b.Get("/vehicles"); p.Path != "/signin" {
+	if p := b.Follow("/vehicles"); p.Path != "/signin" {
 		t.Fatalf("at 30 days, /vehicles ended on %s, want /signin", p.Path)
 	}
 	if p := b.SignIn(password); p.Path != "/vehicles" {
@@ -119,7 +119,7 @@ func TestTwoBrowsersCanBeSignedInAndSignOutEndsOnlyThatBrowser(t *testing.T) {
 	if p := second.SignIn(password); p.Path != "/vehicles" {
 		t.Fatalf("the second browser's sign-in ended on %s", p.Path)
 	}
-	if p := first.Get("/money"); p.Path != "/money" {
+	if p := first.Follow("/money"); p.Path != "/money" {
 		t.Fatalf("the first browser was signed out when the second signed in")
 	}
 
@@ -128,13 +128,13 @@ func TestTwoBrowsersCanBeSignedInAndSignOutEndsOnlyThatBrowser(t *testing.T) {
 	if p.Path != "/signin" {
 		t.Errorf("Sign out ended on %s, want /signin", p.Path)
 	}
-	if p := first.Get("/vehicles"); p.Path != "/signin" {
+	if p := first.Follow("/vehicles"); p.Path != "/signin" {
 		t.Errorf("after Sign out, /vehicles ended on %s, want /signin", p.Path)
 	}
-	if p := copied.Get("/vehicles"); p.Path != "/signin" {
+	if p := copied.Follow("/vehicles"); p.Path != "/signin" {
 		t.Errorf("after Sign out, a copy of the old session cookie still opens /vehicles; it ended on %s", p.Path)
 	}
-	if p := second.Get("/vehicles"); p.Path != "/vehicles" {
+	if p := second.Follow("/vehicles"); p.Path != "/vehicles" {
 		t.Errorf("signing out the first browser signed out the second; it ended on %s", p.Path)
 	}
 }
