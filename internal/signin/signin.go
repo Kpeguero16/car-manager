@@ -110,6 +110,11 @@ func (s *SignIn) SetUp(ctx context.Context, password, confirm, name string) (Ses
 	} else if err != nil {
 		return Session{}, err
 	}
+	// A wrong guess still being checked when the reset command ran can store
+	// a wait after the reset cleared it. The new password starts with none.
+	if err := s.records.SetWrongGuesses(ctx, 0, time.Time{}); err != nil {
+		return Session{}, err
+	}
 	return s.startSession(ctx)
 }
 

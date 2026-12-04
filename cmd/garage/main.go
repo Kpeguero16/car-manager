@@ -37,7 +37,7 @@ func main() {
 	data := flag.String("data", "data", "the folder for the database")
 	flag.Parse()
 	if flag.NArg() > 0 {
-		fmt.Fprintf(os.Stderr, "garage: unknown command %q; the only command is reset-password\n", flag.Arg(0))
+		fmt.Fprintf(os.Stderr, "garage: unexpected %q; to reset the password, run: garage reset-password -data <folder>\n", flag.Arg(0))
 		os.Exit(2)
 	}
 
@@ -51,6 +51,10 @@ func resetPassword(args []string) {
 	flags := flag.NewFlagSet("garage reset-password", flag.ExitOnError)
 	data := flags.String("data", "data", "the folder for the database")
 	flags.Parse(args)
+	if flags.NArg() > 0 {
+		fmt.Fprintf(os.Stderr, "garage reset-password: unexpected %q; the only option is -data <folder>\n", flags.Arg(0))
+		os.Exit(2)
+	}
 	if err := app.ResetPassword(context.Background(), *data); err != nil {
 		fmt.Fprintf(os.Stderr, "garage reset-password: %v\n", err)
 		os.Exit(1)
