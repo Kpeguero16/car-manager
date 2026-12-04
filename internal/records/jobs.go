@@ -50,10 +50,22 @@ func thousands(n int64) string {
 // sign, whole dollars and anything after the decimal point.
 var amountPattern = regexp.MustCompile(`^([-−]?)([0-9]*)(?:\.([0-9]*))?$`)
 
+// An amount with commas, once the dollar sign and spaces are gone. Each comma
+// sits before a group of three digits, and none comes after the decimal point.
+var thousandsPattern = regexp.MustCompile(`^[-−]?[0-9]{1,3}(,[0-9]{3})+(\.[0-9]*)?$`)
+
 // parseAmount reads an amount the mechanic typed in the field that what
 // names, such as "spent". A blank is zero.
 func parseAmount(what, typed string) (Cents, error) {
-	s := strings.NewReplacer("$", "", ",", "", " ", "").Replace(typed)
+	s := strings.NewReplacer("$", "", " ", "").Replace(typed)
+	if strings.Contains(s, ",") {
+		// A comma anywhere else is likely a typo for the decimal point, and
+		// dropping it would save an amount 100 times too big.
+		if !thousandsPattern.MatchString(s) {
+			return 0, &Problem{"The amount " + what + " has a comma in the wrong place. Use commas only between thousands, like 1,234.50."}
+		}
+		s = strings.ReplaceAll(s, ",", "")
+	}
 	if s == "" {
 		return 0, nil
 	}
