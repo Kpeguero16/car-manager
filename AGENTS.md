@@ -1,3 +1,11 @@
+## People in this repo
+
+The repo is public. Its files, commits and issues refer to the mechanic and his customers by role, and leave out their names, where they live and how to reach them. Test data uses made-up names.
+
+## Coding standards
+
+Before you write or review code, read `CODING_STANDARDS.md`.
+
 ## Agent skills
 
 ### Issue tracker
