@@ -1,0 +1,102 @@
+/* Colors and type follow the prototype. The light colors are the default, and
+   the dark ones apply when the computer is set to dark. */
+:root {
+  color-scheme: light dark;
+  --background: #f4f3ef;
+  --foreground: #1b1b1a;
+  --card: #fff;
+  --muted: #f1f0eb;
+  --muted-foreground: #6b6a65;
+  --border: #dedcd4;
+  --primary: #1b1b1a;
+  --primary-foreground: #fff;
+  --danger: #b42318;
+  --charged: #2a78d6;
+  --spent: #eb6834;
+  --radius: 10px;
+  --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #0f0f0e;
+    --foreground: #f0efec;
+    --card: #1a1a19;
+    --muted: #232321;
+    --muted-foreground: #a3a29b;
+    --border: #33332f;
+    --primary: #f0efec;
+    --primary-foreground: #141413;
+    --danger: #f97066;
+    --charged: #3987e5;
+    --spent: #d95926;
+  }
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  background: var(--card);
+  color: var(--foreground);
+  font: 13.5px/1.45 var(--font-sans);
+  display: flex;
+  flex-direction: column;
+}
+button, input, select { font: inherit; color: inherit; }
+h1 { font-size: 19px; letter-spacing: -.01em; margin: 0; }
+.dim { color: var(--muted-foreground); }
+.brand { font-weight: 700; letter-spacing: -.01em; font-size: 15px; }
+
+.btn {
+  border: 1px solid var(--border);
+  background: transparent;
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.btn:hover { background: var(--muted); }
+.btn.pri { background: var(--primary); color: var(--primary-foreground); border-color: transparent; }
+.btn.pri:hover { opacity: .9; }
+
+label { font-size: 12px; color: var(--muted-foreground); display: grid; gap: 4px; min-width: 0; }
+input {
+  font-size: 13.5px;
+  color: var(--foreground);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 6px 8px;
+  min-width: 0;
+  width: 100%;
+}
+input:focus-visible, .btn:focus-visible, .tab:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: -1px;
+}
+
+/* The top bar with the five tabs. */
+.top { display: flex; align-items: center; gap: 16px; padding: 10px 16px; border-bottom: 1px solid var(--border); }
+.top form { margin: 0; }
+.tabs { display: flex; gap: 2px; flex: 1; }
+.tab { padding: 6px 10px; border-radius: 7px; color: var(--muted-foreground); text-decoration: none; }
+.tab:hover { color: var(--foreground); }
+.tab.on { background: var(--muted); color: var(--foreground); font-weight: 600; }
+.body { flex: 1; overflow: auto; padding: 16px; }
+
+/* The setup screen and the sign-in page. */
+.gate { flex: 1; display: grid; place-items: center; padding: 20px; background: var(--background); }
+.card {
+  width: 100%;
+  max-width: 380px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 20px;
+  display: grid;
+  gap: 12px;
+}
+.card p { margin: 0; }
+.card .btn { justify-self: start; }
+.msg { color: var(--danger); font-weight: 500; }

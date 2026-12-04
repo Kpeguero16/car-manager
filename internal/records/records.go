@@ -1,0 +1,189 @@
+// Package records is the only code that talks to SQLite. It opens the
+// database in write-ahead log mode and upgrades it on start.
+package records
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	_ "modernc.org/sqlite" // registers the "sqlite" driver
+)
+
+// upgrades holds one step per database version. Step i takes the database
+// from version i to version i+1. Never edit a step that has shipped; add a
+// new one.
+var upgrades = []string{
+	`CREATE TABLE settings (
+		key   TEXT PRIMARY KEY,
+		value TEXT NOT NULL
+	) STRICT;
+	CREATE TABLE sessions (
+		token_hash BLOB PRIMARY KEY,
+		ends_at_ms INTEGER NOT NULL -- Unix time in milliseconds
+	) STRICT;`,
+}
+
+// Setting keys.
+const (
+	keyPasswordHash = "password_hash"
+	keyPrintoutName = "printout_name"
+)
+
+// ErrAlreadySetUp is returned by SetUp when a password is already set.
+var ErrAlreadySetUp = errors.New("records: a password is already set")
+
+// Records is the open database.
+type Records struct {
+	db *sql.DB
+}
+
+// Open opens the database file at path, creating it if needed, and upgrades
+// it to the current version.
+func Open(path string) (*Records, error) {
+	if strings.ContainsAny(path, "?#") {
+		return nil, fmt.Errorf("records: the database path %q must not contain ? or #", path)
+	}
+	dsn := path + "?_busy_timeout=5000&_foreign_keys=on&_journal_mode=WAL&_synchronous=NORMAL"
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, fmt.Errorf("records: open %s: %w", path, err)
+	}
+	r := &Records{db: db}
+	if err := r.check(); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err := r.upgrade(); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return r, nil
+}
+
+// check makes sure the database is in write-ahead log mode.
+func (r *Records) check() error {
+	var mode string
+	if err := r.db.QueryRow("PRAGMA journal_mode").Scan(&mode); err != nil {
+		return fmt.Errorf("records: read the journal mode: %w", err)
+	}
+	if !strings.EqualFold(mode, "wal") {
+		return fmt.Errorf("records: the database is in %q journal mode, want WAL", mode)
+	}
+	return nil
+}
+
+// upgrade runs every upgrade step the database has not had yet, each in its
+// own transaction.
+func (r *Records) upgrade() error {
+	var version int
+	if err := r.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+		return fmt.Errorf("records: read the database version: %w", err)
+	}
+	if version > len(upgrades) {
+		return fmt.Errorf("records: the database is version %d, and this app knows versions up to %d; it was written by a newer app", version, len(upgrades))
+	}
+	for v := version; v < len(upgrades); v++ {
+		tx, err := r.db.Begin()
+		if err != nil {
+			return fmt.Errorf("records: upgrade to version %d: %w", v+1, err)
+		}
+		if _, err := tx.Exec(upgrades[v]); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("records: upgrade to version %d: %w", v+1, err)
+		}
+		if _, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", v+1)); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("records: upgrade to version %d: %w", v+1, err)
+		}
+		if err := tx.Commit(); err != nil {
+			return fmt.Errorf("records: upgrade to version %d: %w", v+1, err)
+		}
+	}
+	return nil
+}
+
+// Close closes the database.
+func (r *Records) Close() error { return r.db.Close() }
+
+// PasswordHash returns the stored password hash, and false when no password
+// is set.
+func (r *Records) PasswordHash(ctx context.Context) (string, bool, error) {
+	var hash string
+	err := r.db.QueryRowContext(ctx, "SELECT value FROM settings WHERE key = ?", keyPasswordHash).Scan(&hash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("records: read the password hash: %w", err)
+	}
+	return hash, true, nil
+}
+
+// SetUp stores the first password hash and the name on printouts. It returns
+// ErrAlreadySetUp and changes nothing when a password is already set.
+func (r *Records) SetUp(ctx context.Context, passwordHash, printoutName string) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("records: set up: %w", err)
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO NOTHING", keyPasswordHash, passwordHash)
+	if err != nil {
+		return fmt.Errorf("records: set up: %w", err)
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return fmt.Errorf("records: set up: %w", err)
+	} else if n == 0 {
+		return ErrAlreadySetUp
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", keyPrintoutName, printoutName); err != nil {
+		return fmt.Errorf("records: set up: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("records: set up: %w", err)
+	}
+	return nil
+}
+
+// AddSession stores a session that ends at ends.
+func (r *Records) AddSession(ctx context.Context, tokenHash []byte, ends time.Time) error {
+	if _, err := r.db.ExecContext(ctx, "INSERT INTO sessions (token_hash, ends_at_ms) VALUES (?, ?)", tokenHash, ends.UnixMilli()); err != nil {
+		return fmt.Errorf("records: add a session: %w", err)
+	}
+	return nil
+}
+
+// SessionEnd returns when the session ends, and false when there is no such
+// session.
+func (r *Records) SessionEnd(ctx context.Context, tokenHash []byte) (time.Time, bool, error) {
+	var endsMS int64
+	err := r.db.QueryRowContext(ctx, "SELECT ends_at_ms FROM sessions WHERE token_hash = ?", tokenHash).Scan(&endsMS)
+	if errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, false, nil
+	}
+	if err != nil {
+		return time.Time{}, false, fmt.Errorf("records: read a session: %w", err)
+	}
+	return time.UnixMilli(endsMS), true, nil
+}
+
+// RemoveSession removes one session. Removing a session that does not exist
+// is not an error.
+func (r *Records) RemoveSession(ctx context.Context, tokenHash []byte) error {
+	if _, err := r.db.ExecContext(ctx, "DELETE FROM sessions WHERE token_hash = ?", tokenHash); err != nil {
+		return fmt.Errorf("records: remove a session: %w", err)
+	}
+	return nil
+}
+
+// RemoveSessionsEndedBy removes every session that ended at or before t.
+func (r *Records) RemoveSessionsEndedBy(ctx context.Context, t time.Time) error {
+	if _, err := r.db.ExecContext(ctx, "DELETE FROM sessions WHERE ends_at_ms <= ?", t.UnixMilli()); err != nil {
+		return fmt.Errorf("records: remove ended sessions: %w", err)
+	}
+	return nil
+}

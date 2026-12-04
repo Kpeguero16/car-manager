@@ -4,7 +4,7 @@
 
 A small, self-hosted app for one mechanic who works on customers' cars. He logs each job, sees what he spent against what he charged, and prints a car's service history.
 
-The design is settled and there is a [clickable prototype](https://khalilpeguero.me/car-manager/). The real app is not built yet.
+The design is settled and there is a [clickable prototype](https://khalilpeguero.me/car-manager/). The real app is being built. So far it has the setup screen, sign-in and five empty tabs.
 
 ![The job form above a car's service history](docs/screenshots/cars-and-jobs.png)
 
@@ -118,3 +118,23 @@ What it changes from the prototype:
 Not decided yet:
 
 - Which NAS software he has, such as Synology or QNAP. The install guide depends on it.
+
+## Working on the code
+
+You need Go and, for the browser test, Google Chrome or Chromium.
+
+Run the app, with its database in `./data`:
+
+```sh
+go run ./cmd/garage -addr :8080 -data ./data
+```
+
+Run every test:
+
+```sh
+go test ./...
+```
+
+Tests start the whole app on an empty temporary folder and set its clock. Most send HTTP requests and read the pages that come back. One drives headless Chrome through setup, sign-out and sign-in. It skips when Chrome is missing, except in CI, where it fails.
+
+GitHub Actions runs the tests, `gofmt` and `go vet` on every pull request. They run in a Debian 13 Go image that has Chromium and the tools for converting parts receipts.
