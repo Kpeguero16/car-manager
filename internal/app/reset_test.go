@@ -32,10 +32,15 @@ func garage(t *testing.T, args ...string) string {
 func TestTheResetCommandLeadsBackToSetupWithTheNameKept(t *testing.T) {
 	a, b := setUp(t)
 	b.Post("/settings/name", url.Values{"name": {"Elm Road Motors"}})
-	addVehicle(t, b, accord)
+	accordPage := addVehicle(t, b, accord).Path
+	logJob(t, b, accordPage, job{date: "2026-11-20", services: []string{"Oil change"}, odometer: "84250", spent: "12.50", charged: "45"})
 	before := vehicleList(t, b.Get("/vehicles"))
 	if len(before) == 0 {
 		t.Fatal("the vehicle list is empty before the reset")
+	}
+	jobsBefore := jobRows(t, b.Get(accordPage))
+	if len(jobsBefore) != 1 {
+		t.Fatalf("the Accord has %d jobs before the reset, want 1", len(jobsBefore))
 	}
 	other := a.Browser()
 	other.SignIn(password)
@@ -59,6 +64,9 @@ func TestTheResetCommandLeadsBackToSetupWithTheNameKept(t *testing.T) {
 	b.SetUp("battery staple", "Elm Road Motors")
 	if after := vehicleList(t, b.Get("/vehicles")); !sameList(after, before) {
 		t.Errorf("the reset changed the vehicle list from %v to %v", before, after)
+	}
+	if after := jobRows(t, b.Get(accordPage)); !sameRows(after, jobsBefore) {
+		t.Errorf("the reset changed the Accord's jobs from %v to %v", jobsBefore, after)
 	}
 	if p := other.Follow("/vehicles"); p.Path != "/signin" {
 		t.Errorf("a browser signed in before the reset opens /vehicles after the new setup; it ended on %s", p.Path)

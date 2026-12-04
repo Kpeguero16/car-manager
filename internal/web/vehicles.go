@@ -18,6 +18,7 @@ func (s *Server) vehicleRoutes() {
 	s.mux.Handle("GET /vehicles/{id}", s.signedIn(http.HandlerFunc(s.vehiclePage)))
 	s.mux.Handle("GET /vehicles/{id}/edit", s.signedIn(http.HandlerFunc(s.editVehiclePage)))
 	s.mux.Handle("POST /vehicles/{id}", s.signedIn(http.HandlerFunc(s.editVehicle)))
+	s.mux.Handle("POST /vehicles/{id}/jobs", s.signedIn(http.HandlerFunc(s.addJob)))
 }
 
 type vehiclesPage struct {
@@ -27,6 +28,16 @@ type vehiclesPage struct {
 	Picked records.Vehicle
 	// Form is the form to add or edit a vehicle, when one is open.
 	Form *vehicleForm
+
+	// The rest is for the picked vehicle when no vehicle form is open: its
+	// jobs, the job form and the price list the form picks from.
+	Jobs      records.JobList
+	JobForm   *jobForm
+	PriceList []records.Service
+	// Saved is the message about a job just saved, and SavedNumber is its
+	// number, or 0.
+	Saved       string
+	SavedNumber int64
 }
 
 type vehicleForm struct {
@@ -111,12 +122,6 @@ func (s *Server) pickedVehicle(w http.ResponseWriter, r *http.Request) (records.
 		return records.Vehicle{}, false
 	}
 	return v, true
-}
-
-func (s *Server) vehiclePage(w http.ResponseWriter, r *http.Request) {
-	if v, ok := s.pickedVehicle(w, r); ok {
-		s.renderVehicles(w, r, http.StatusOK, vehiclesPage{Picked: v})
-	}
 }
 
 func editVehicleForm(v records.Vehicle) *vehicleForm {
