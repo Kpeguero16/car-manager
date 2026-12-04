@@ -71,12 +71,29 @@ func TestAPostFromAnotherOriginIsRefused(t *testing.T) {
 	}
 }
 
-func TestEveryPageFollowsTheComputersLightOrDarkSetting(t *testing.T) {
-	a, b := setUp(t)
-	pages := []apptest.Page{a.Browser().Get("/setup"), a.Browser().Get("/signin")}
-	for _, tab := range []string{"/vehicles", "/money", "/prices", "/export", "/settings"} {
-		pages = append(pages, b.Get(tab))
+// everyPage returns the setup page, the sign-in page and each tab, and the
+// signed-in browser that opened the tabs.
+func everyPage(t *testing.T) ([]apptest.Page, *apptest.Browser) {
+	t.Helper()
+	var pages []apptest.Page
+	open := func(b *apptest.Browser, path string) {
+		p := b.Get(path)
+		if p.Path != path {
+			t.Fatalf("GET %s ended on %s", path, p.Path)
+		}
+		pages = append(pages, p)
 	}
+	open(apptest.New(t).Browser(), "/setup")
+	a, b := setUp(t)
+	open(a.Browser(), "/signin")
+	for _, path := range tabPaths {
+		open(b, path)
+	}
+	return pages, b
+}
+
+func TestEveryPageFollowsTheComputersLightOrDarkSetting(t *testing.T) {
+	pages, b := everyPage(t)
 	for _, p := range pages {
 		if !strings.Contains(p.Body, `<meta name="color-scheme" content="light dark">`) {
 			t.Errorf("%s does not declare light and dark color schemes", p.Path)
@@ -92,12 +109,7 @@ func TestEveryPageFollowsTheComputersLightOrDarkSetting(t *testing.T) {
 }
 
 func TestEveryPageLoadsItsStylesAndScriptsFromTheApp(t *testing.T) {
-	a, b := setUp(t)
-	setup := apptest.New(t).Browser().Get("/setup")
-	pages := []apptest.Page{setup, a.Browser().Get("/signin")}
-	for _, tab := range []string{"/vehicles", "/money", "/prices", "/export", "/settings"} {
-		pages = append(pages, b.Get(tab))
-	}
+	pages, b := everyPage(t)
 	ref := regexp.MustCompile(`(?i)\b(?:src|href|action)\s*=\s*"([^"]*)"`)
 	for _, p := range pages {
 		if csp := p.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "default-src 'self'") {

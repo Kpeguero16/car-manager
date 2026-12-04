@@ -95,24 +95,29 @@ func (r *Records) upgrade() error {
 	if version > len(upgrades) {
 		return fmt.Errorf("records: the database is version %d, and this app knows versions up to %d; it was written by a newer app", version, len(upgrades))
 	}
-	for v := version; v < len(upgrades); v++ {
-		tx, err := r.db.Begin()
-		if err != nil {
-			return fmt.Errorf("records: upgrade to version %d: %w", v+1, err)
-		}
-		if _, err := tx.Exec(upgrades[v]); err != nil {
-			tx.Rollback()
-			return fmt.Errorf("records: upgrade to version %d: %w", v+1, err)
-		}
-		if _, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", v+1)); err != nil {
-			tx.Rollback()
-			return fmt.Errorf("records: upgrade to version %d: %w", v+1, err)
-		}
-		if err := tx.Commit(); err != nil {
-			return fmt.Errorf("records: upgrade to version %d: %w", v+1, err)
+	for v := version + 1; v <= len(upgrades); v++ {
+		if err := r.upgradeTo(v); err != nil {
+			return fmt.Errorf("records: upgrade to version %d: %w", v, err)
 		}
 	}
 	return nil
+}
+
+// upgradeTo runs the step that takes the database to version, in one
+// transaction.
+func (r *Records) upgradeTo(version int) error {
+	tx, err := r.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(upgrades[version-1]); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", version)); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // Close closes the database.
@@ -135,27 +140,32 @@ func (r *Records) PasswordHash(ctx context.Context) (string, bool, error) {
 // SetUp stores the first password hash and the name on printouts. It returns
 // ErrAlreadySetUp and changes nothing when a password is already set.
 func (r *Records) SetUp(ctx context.Context, passwordHash, printoutName string) error {
+	err := r.setUp(ctx, passwordHash, printoutName)
+	if err != nil && !errors.Is(err, ErrAlreadySetUp) {
+		return fmt.Errorf("records: set up: %w", err)
+	}
+	return err
+}
+
+func (r *Records) setUp(ctx context.Context, passwordHash, printoutName string) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("records: set up: %w", err)
+		return err
 	}
 	defer tx.Rollback()
 	res, err := tx.ExecContext(ctx, "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO NOTHING", keyPasswordHash, passwordHash)
 	if err != nil {
-		return fmt.Errorf("records: set up: %w", err)
+		return err
 	}
 	if n, err := res.RowsAffected(); err != nil {
-		return fmt.Errorf("records: set up: %w", err)
+		return err
 	} else if n == 0 {
 		return ErrAlreadySetUp
 	}
 	if _, err := tx.ExecContext(ctx, "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", keyPrintoutName, printoutName); err != nil {
-		return fmt.Errorf("records: set up: %w", err)
+		return err
 	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("records: set up: %w", err)
-	}
-	return nil
+	return tx.Commit()
 }
 
 // AddSession stores a session that ends at ends.

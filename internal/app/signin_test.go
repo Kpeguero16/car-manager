@@ -3,6 +3,7 @@ package app_test
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -27,7 +28,7 @@ func setUp(t *testing.T) (*apptest.App, *apptest.Browser) {
 func TestARequestWithoutASessionGetsTheSignInPage(t *testing.T) {
 	a, _ := setUp(t)
 	b := a.Browser()
-	for _, path := range []string{"/", "/vehicles", "/money", "/prices", "/export", "/settings", "/setup", "/no-such-page"} {
+	for _, path := range slices.Concat([]string{"/", "/setup", "/no-such-page"}, tabPaths) {
 		p := b.Get(path)
 		if p.Path != "/signin" || p.Status != http.StatusOK {
 			t.Errorf("GET %s with no session ended on %s with status %d, want /signin with 200", path, p.Path, p.Status)
