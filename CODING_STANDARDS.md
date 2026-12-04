@@ -7,24 +7,24 @@ Rules for code in this repo. Follow them when you write code, and check a diff a
 Each module in the spec's "Modules" section is its own package, and code that needs a module's job calls that package.
 
 - `records` is the only code that talks to SQLite. Its operations use the glossary's words, such as adding a vehicle, and it checks a record before saving it.
-- `web` holds the handlers, the templates in `internal/web/templates`, and the CSS and JavaScript in `internal/web/static`. `app` and `cmd/garage` only pass its handler to the server.
+- `web` holds the handlers, templates and static files. `app` and `cmd/garage` pass its handler to the server and handle no requests themselves.
 - `signin` owns the password, sessions, first-run setup, the slowdown after wrong guesses and the name on printouts.
 - `clock` is the one source of the current time. Code that needs the time takes a clock, so a test can control it.
 
 ## Database upgrades
 
-Add a table or column as a new step at the end of the `upgrades` list in `internal/records/records.go`, and keep the steps already on `main` as they are. A database that has run a step never runs it again, so an edited step would reach new databases only.
+Add a table or column as a new step at the end of the `upgrades` list in `internal/records/records.go`, and leave a step that has shipped as it is. A database never runs a step twice, so an edited step would reach new databases only.
 
 ## Errors
 
 - A mistake on a form comes back as the package's `*Problem`. Its message is what the mechanic reads on the page, in one plain sentence.
-- In `records` and `signin`, every error an exported function returns says which package and operation failed. Wrap a library's error once, where it happens:
+- In `records` and `signin`, wrap a library's error once, with the package and the operation, before it leaves the package:
 
   ```go
   return fmt.Errorf("records: edit vehicle %d: %w", v.ID, err)
   ```
 
-  A private helper can return the library's error for its exported caller to wrap. An error from another of our packages already says where it came from.
+  A helper can return the library's error for its caller to wrap. Errors the package defines, such as `*Problem`, `*WaitError` and `ErrNoVehicle`, and errors from our other packages pass through as they are.
 
 ## Pages
 
@@ -33,7 +33,7 @@ Add a table or column as a new step at the end of the `upgrades` list in `intern
 - A handler passes its template one page struct, such as `formPage` or `vehiclesPage`.
 - A page that fills the tab defines the shell's `main` block, with its own `<main>` element.
 - The Content-Security-Policy starts with `default-src 'self'`, so inline scripts, `<style>` blocks and `style=` attributes don't run. Put JavaScript and CSS in static files.
-- Pages load only files the app serves, and the app talks only to the browsers that open it.
+- Pages load only files the app serves, and the app never contacts the internet.
 - Hand-written JavaScript handles only the live parts the spec's "Shape" section names, plus the print button.
 
 ## Tests
@@ -46,4 +46,4 @@ Add a table or column as a new step at the end of the `upgrades` list in `intern
 
 ## Words
 
-Use the words in `GLOSSARY.md` in code, pages and tests. Each entry's "Avoid" list names the words to skip for that meaning, so a vehicle is never a "car".
+Use the words in `GLOSSARY.md` in code, pages and tests, and skip the words each entry lists under "Avoid" for that meaning.
