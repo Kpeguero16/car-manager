@@ -77,6 +77,10 @@ func TestEditingAJobChangesEachFieldAndKeepsItsNumber(t *testing.T) {
 		{"odometer", func(j *job) { j.odometer = "84,520" },
 			jobRow{"Nov 18, 2026", "Oil change Drain plug was loose", "84,520", "$41.37", "$95.00", "+$53.63", true},
 			"Marcus Bell · KLM-4821 · 84,520 mi"},
+		// With no reading left, the heading shows none.
+		{"odometer cleared", func(j *job) { j.odometer = "" },
+			jobRow{"Nov 18, 2026", "Oil change Drain plug was loose", "", "$41.37", "$95.00", "+$53.63", true},
+			"Marcus Bell · KLM-4821 Charged $95.00"},
 		{"spent", func(j *job) { j.spent = "50" },
 			jobRow{"Nov 18, 2026", "Oil change Drain plug was loose", "84,250", "$50.00", "$95.00", "+$45.00", true},
 			"Charged $95.00 · Spent $50.00 · Profit +$45.00"},
@@ -302,5 +306,27 @@ func TestTheJobFormKnowsARemovedServicesAmountsWithoutSuggestingIt(t *testing.T)
 		if got := strings.Join(removedServices(t, p), "|"); got != "Oil change 38.00 85.00" {
 			t.Errorf("the job form on %s knows the removed services %q", path, got)
 		}
+	}
+}
+
+func TestARemovedServiceGoesWhenNoJobUsesItAnyMore(t *testing.T) {
+	for _, how := range []string{"delete", "edit"} {
+		t.Run(how, func(t *testing.T) {
+			b, accordPage := hiddenOilChange(t)
+			p := b.Get(accordPage)
+			if how == "delete" {
+				b.Post(jobFormAction(t, openJobLink(t, b, p, 1001, "Delete")), nil)
+			} else {
+				editJob(t, b, p, 1001, job{date: "2026-11-20", services: []string{"Battery", "Tire rotation"}, spent: "38", charged: "85"})
+			}
+			if got := removedServices(t, b.Get(accordPage)); len(got) != 0 {
+				t.Errorf("after the last job with it went, the form still knows %v", got)
+			}
+			// Typed again, it is a new service and takes the job's amounts.
+			p = logJob(t, b, accordPage, job{date: "2026-11-21", services: []string{"Oil change"}, spent: "1", charged: "2"})
+			if got := strings.Join(priceList(t, p), "|"); !strings.Contains(got, "Oil change 1.00 2.00") {
+				t.Errorf("the job form picks from %q, want Oil change at the new job's amounts", got)
+			}
+		})
 	}
 }

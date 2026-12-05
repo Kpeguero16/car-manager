@@ -134,7 +134,8 @@ func (r *Records) Services(ctx context.Context) ([]Service, error) {
 }
 
 // RemovedServices returns the services taken off the price list that jobs
-// still use, in alphabetical order. Typing one on a job brings it back with
+// still use, in alphabetical order. Editing or deleting the last job with
+// one deletes it. Typing one on a job brings it back with
 // these amounts.
 func (r *Records) RemovedServices(ctx context.Context) ([]Service, error) {
 	s, err := r.services(ctx, true)
@@ -292,7 +293,8 @@ func (r *Records) addJob(ctx context.Context, vehicleID int64, j Job) (int64, er
 
 // EditJob replaces every field of the job with the given number, and moves
 // it to the vehicle with vehicleID. The job keeps its number. Its services
-// follow the rules of AddJob. EditJob returns a *Problem for a mistake on
+// follow the rules of AddJob, and a removed service that no job uses any
+// more is deleted. EditJob returns a *Problem for a mistake on
 // the form, ErrNoJob when there is no such job and ErrNoVehicle when there
 // is no such vehicle.
 func (r *Records) EditJob(ctx context.Context, number, vehicleID int64, typed TypedJob) error {
@@ -333,22 +335,51 @@ func (r *Records) editJob(ctx context.Context, number, vehicleID int64, j Job) e
 	if err := putServices(ctx, tx, number, j); err != nil {
 		return err
 	}
+	if err := dropUnusedRemoved(ctx, tx); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 
 // DeleteJob deletes the job with the given number. Its number is never used
-// again. It returns ErrNoJob when there is no such job.
+// again. A removed service that no job uses any more is deleted too. It
+// returns ErrNoJob when there is no such job.
 func (r *Records) DeleteJob(ctx context.Context, number int64) error {
-	res, err := r.db.ExecContext(ctx, "DELETE FROM jobs WHERE id = ?", number)
-	if err != nil {
+	err := r.deleteJob(ctx, number)
+	if err != nil && !errors.Is(err, ErrNoJob) {
 		return fmt.Errorf("records: delete job %d: %w", number, err)
 	}
+	return err
+}
+
+func (r *Records) deleteJob(ctx context.Context, number int64) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, "DELETE FROM jobs WHERE id = ?", number)
+	if err != nil {
+		return err
+	}
 	if n, err := res.RowsAffected(); err != nil {
-		return fmt.Errorf("records: delete job %d: %w", number, err)
+		return err
 	} else if n == 0 {
 		return ErrNoJob
 	}
-	return nil
+	if err := dropUnusedRemoved(ctx, tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// dropUnusedRemoved deletes the removed services that no job uses any more.
+// They were kept only for those jobs, as removing a service that no job uses
+// deletes it.
+func dropUnusedRemoved(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx,
+		"DELETE FROM services WHERE hidden = 1 AND NOT EXISTS (SELECT 1 FROM job_services WHERE service_id = services.id)")
+	return err
 }
 
 // vehicleExists returns ErrNoVehicle unless there is a vehicle with the
