@@ -2,9 +2,7 @@ package records
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"strconv"
 	"time"
 )
 
@@ -78,40 +76,4 @@ func (r *Records) CountJobs(ctx context.Context) (int, error) {
 		return 0, fmt.Errorf("records: count the jobs: %w", err)
 	}
 	return n, nil
-}
-
-// ErrNoVehiclePicked is the *Problem AddJobOnPicked returns when no vehicle
-// is picked or the picked one does not exist.
-var ErrNoVehiclePicked = &Problem{"Pick the vehicle the job was on."}
-
-// AddJobOnPicked saves a new job on the vehicle picked on the form, whose ID
-// is picked as sent, and returns the job's number. It returns
-// ErrNoVehiclePicked when there is no such vehicle, and otherwise does what
-// AddJob does.
-func (r *Records) AddJobOnPicked(ctx context.Context, picked string, typed TypedJob) (int64, error) {
-	id, err := strconv.ParseInt(picked, 10, 64)
-	if err != nil {
-		return 0, ErrNoVehiclePicked
-	}
-	number, err := r.AddJob(ctx, id, typed)
-	if errors.Is(err, ErrNoVehicle) {
-		return 0, ErrNoVehiclePicked
-	}
-	return number, err
-}
-
-// EditJobOnPicked edits the job with the given number from the form on "All
-// jobs", moving it to the vehicle picked there. It returns
-// ErrNoVehiclePicked when there is no such vehicle, and otherwise does what
-// EditJob does.
-func (r *Records) EditJobOnPicked(ctx context.Context, number int64, picked string, typed TypedJob) error {
-	id, err := strconv.ParseInt(picked, 10, 64)
-	if err != nil {
-		return ErrNoVehiclePicked
-	}
-	err = r.EditJob(ctx, number, id, typed)
-	if errors.Is(err, ErrNoVehicle) {
-		return ErrNoVehiclePicked
-	}
-	return err
 }

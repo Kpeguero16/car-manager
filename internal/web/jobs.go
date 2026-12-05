@@ -61,65 +61,56 @@ func jobFormFrom(r *http.Request, action string) *jobForm {
 	}
 }
 
-func jobsPath(vehicleID int64) string { return vehiclePath(vehicleID) + "/jobs" }
-
-// vehiclePage shows the picked vehicle with an empty job form. After a save
-// the address carries the saved job's number, which the page highlights.
-func (s *Server) vehiclePage(w http.ResponseWriter, r *http.Request) {
-	v, ok := s.pickedVehicle(w, r)
+// jobsPage shows a vehicle's page or "All jobs": an empty job form above the
+// scope's jobs. After a save the address carries the saved job's number,
+// which the page highlights.
+func (s *Server) jobsPage(w http.ResponseWriter, r *http.Request) {
+	sc, ok := s.jobScope(w, r)
 	if !ok {
 		return
 	}
-	form := &jobForm{Action: jobsPath(v.ID)}
+	q := r.URL.Query()
+	form := sc.newForm(q)
 	form.Job.Date = s.startDate(r)
-	saved, _ := strconv.ParseInt(r.URL.Query().Get("saved"), 10, 64)
-	s.renderVehicle(w, r, http.StatusOK, v, form, saved)
+	saved, _ := strconv.ParseInt(q.Get("saved"), 10, 64)
+	s.renderJobs(w, r, http.StatusOK, sc, form, saved)
 }
 
-// renderVehicle shows the picked vehicle with its jobs under the job form.
-// saved is the number of a job just saved, or 0.
-func (s *Server) renderVehicle(w http.ResponseWriter, r *http.Request, status int, v records.Vehicle, form *jobForm, saved int64) {
-	jobs, err := s.records.JobsOf(r.Context(), v.ID)
-	if err != nil {
+// renderJobs shows the scope's page, with its jobs under the job form. saved
+// is the number of a job just saved, or 0.
+func (s *Server) renderJobs(w http.ResponseWriter, r *http.Request, status int, sc jobScope, form *jobForm, saved int64) {
+	form.Picker = sc.picker()
+	page := vehiclesPage{JobForm: form, Saved: deletedMessage(r)}
+	if err := sc.fill(r.Context(), s.records, &page, saved); err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	services, ok := s.jobFormServices(w, r, form)
-	if !ok {
+	var ok bool
+	if page.PriceList, ok = s.jobFormServices(w, r, form); !ok {
 		return
-	}
-	page := vehiclesPage{Picked: v, Jobs: jobs, JobForm: form, PriceList: services}
-	for _, j := range jobs.Jobs {
-		if j.Number == saved {
-			page.SavedNumber = j.Number
-			page.Saved = fmt.Sprintf("Saved job %d: %s.", j.Number, j.Work())
-		}
-	}
-	if page.Saved == "" {
-		page.Saved = deletedMessage(r)
-	}
-	if page.Saved != "" || form.Message != "" {
-		form.Focus = "service"
 	}
 	s.renderVehicles(w, r, status, page)
 }
 
+// addJob saves a job from the scope's form: on the vehicle whose page it is,
+// or on the vehicle picked on "All jobs".
 func (s *Server) addJob(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "The app could not read this form.", http.StatusBadRequest)
 		return
 	}
-	v, ok := s.pickedVehicle(w, r)
+	sc, ok := s.jobScope(w, r)
 	if !ok {
 		return
 	}
-	form := jobFormFrom(r, jobsPath(v.ID))
-	number, err := s.records.AddJob(r.Context(), v.ID, form.Job)
-	var problem *records.Problem
+	form, err := sc.sentForm(r, sc.action())
+	var number int64
+	if err == nil {
+		number, err = s.records.AddJob(r.Context(), form.Vehicle, form.Job)
+	}
 	switch {
-	case errors.As(err, &problem):
-		form.Message = problem.Message
-		s.renderVehicle(w, r, http.StatusUnprocessableEntity, v, form, 0)
+	case sc.refuse(form, err):
+		s.renderJobs(w, r, http.StatusUnprocessableEntity, sc, form, 0)
 		return
 	case errors.Is(err, records.ErrNoVehicle):
 		http.NotFound(w, r)
@@ -129,52 +120,7 @@ func (s *Server) addJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.keepDate(w, form.Job.Date)
-	http.Redirect(w, r, vehiclePath(v.ID)+"?saved="+strconv.FormatInt(number, 10), http.StatusSeeOther)
-}
-
-// allJobsPage shows "All jobs": the job form with a vehicle picker, and
-// every job on every vehicle by month. After a save the address carries the
-// saved job's number, which the page highlights, and the picker starts on no
-// vehicle, ready for the next one. After adding a vehicle from the picker
-// the address carries its ID, and the picker starts on it.
-func (s *Server) allJobsPage(w http.ResponseWriter, r *http.Request) {
-	form := &jobForm{Action: "/jobs", Picker: true}
-	form.Job.Date = s.startDate(r)
-	q := r.URL.Query()
-	saved, _ := strconv.ParseInt(q.Get("saved"), 10, 64)
-	if saved != 0 {
-		form.Focus = "vehicle"
-	}
-	// A vehicle just added from the picker comes back picked, ready for its
-	// first job.
-	if form.Vehicle, _ = strconv.ParseInt(q.Get("vehicle"), 10, 64); form.Vehicle != 0 {
-		form.Focus = "service"
-	}
-	s.renderAllJobs(w, r, http.StatusOK, form, saved)
-}
-
-// renderAllJobs shows "All jobs" under the job form. saved is the number of
-// a job just saved, or 0.
-func (s *Server) renderAllJobs(w http.ResponseWriter, r *http.Request, status int, form *jobForm, saved int64) {
-	all, err := s.records.AllJobs(r.Context())
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	services, ok := s.jobFormServices(w, r, form)
-	if !ok {
-		return
-	}
-	page := vehiclesPage{AllOpen: true, AllJobs: all, JobForm: form, PriceList: services, Saved: deletedMessage(r)}
-	for _, m := range all.Months {
-		for _, j := range m.Jobs {
-			if j.Number == saved {
-				page.SavedNumber = j.Number
-				page.Saved = fmt.Sprintf("Saved job %d on the %s: %s.", j.Number, j.Vehicle.Name(), j.Work())
-			}
-		}
-	}
-	s.renderVehicles(w, r, status, page)
+	http.Redirect(w, r, sc.back()+"?saved="+strconv.FormatInt(number, 10), http.StatusSeeOther)
 }
 
 // jobFormServices returns the price list the job form suggests, and puts
@@ -191,37 +137,6 @@ func (s *Server) jobFormServices(w http.ResponseWriter, r *http.Request, form *j
 		return nil, false
 	}
 	return services, true
-}
-
-// addJobOnAllJobs saves a job from the form on "All jobs", on the vehicle
-// picked there.
-func (s *Server) addJobOnAllJobs(w http.ResponseWriter, r *http.Request) {
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, "The app could not read this form.", http.StatusBadRequest)
-		return
-	}
-	form := jobFormFrom(r, "/jobs")
-	form.Picker = true
-	picked := r.PostFormValue("vehicle")
-	number, err := s.records.AddJobOnPicked(r.Context(), picked, form.Job)
-	var problem *records.Problem
-	switch {
-	case errors.As(err, &problem):
-		form.Message = problem.Message
-		form.Focus = "vehicle"
-		if !errors.Is(err, records.ErrNoVehiclePicked) && !errors.Is(err, records.ErrArchivedVehicle) {
-			// The picked vehicle takes jobs, so the picker keeps it.
-			form.Vehicle, _ = strconv.ParseInt(picked, 10, 64)
-			form.Focus = "service"
-		}
-		s.renderAllJobs(w, r, http.StatusUnprocessableEntity, form, 0)
-		return
-	case err != nil:
-		s.fail(w, r, err)
-		return
-	}
-	s.keepDate(w, form.Job.Date)
-	http.Redirect(w, r, "/vehicles?saved="+strconv.FormatInt(number, 10), http.StatusSeeOther)
 }
 
 // dateCookie holds the date of the last job this browser saved and the day
@@ -270,15 +185,15 @@ func (s *Server) jobRoutes() {
 	}
 }
 
-// openJob is a job opened from one of its rows, and the page that row is on.
+// openJob is a job opened from one of its rows, and the scope of the page
+// that row is on.
 type openJob struct {
 	records.VehicleJob
-	// OnVehicle is true when the row is on the vehicle's page, and false on
-	// "All jobs".
-	OnVehicle bool
-	// Back is the page the row is on, and Path is the job's address there.
-	Back, Path string
+	scope jobScope
 }
+
+// path is the job's address on the page its row is on.
+func (j openJob) path() string { return j.scope.jobPath(j.Number) }
 
 // pickedJob reads the job named in the address. On a vehicle's page the job
 // must be on that vehicle. It answers 404 and returns false when there is
@@ -298,26 +213,18 @@ func (s *Server) pickedJob(w http.ResponseWriter, r *http.Request) (openJob, boo
 		s.fail(w, r, err)
 		return openJob{}, false
 	}
-	id := r.PathValue("id")
-	if id == "" {
-		return openJob{VehicleJob: j, Back: "/vehicles", Path: fmt.Sprintf("/jobs/%d", number)}, true
-	}
-	if id != strconv.FormatInt(j.Vehicle.ID, 10) {
+	sc, ok := jobScopeOf(r, j)
+	if !ok {
 		http.NotFound(w, r)
 		return openJob{}, false
 	}
-	return openJob{VehicleJob: j, OnVehicle: true, Back: vehiclePath(j.Vehicle.ID), Path: fmt.Sprintf("%s/%d", jobsPath(j.Vehicle.ID), number)}, true
+	return openJob{VehicleJob: j, scope: sc}, true
 }
 
 // render shows the page the job was opened from, with form above its jobs.
 func (j openJob) render(s *Server, w http.ResponseWriter, r *http.Request, status int, form *jobForm) {
-	form.Number, form.Cancel = j.Number, j.Back
-	if j.OnVehicle {
-		s.renderVehicle(w, r, status, j.Vehicle, form, 0)
-		return
-	}
-	form.Picker = true
-	s.renderAllJobs(w, r, status, form, 0)
+	form.Number, form.Cancel = j.Number, j.scope.back()
+	s.renderJobs(w, r, status, j.scope, form, 0)
 }
 
 // editJobPage opens the job in the job form, with its saved amounts counted
@@ -331,7 +238,7 @@ func (s *Server) editJobPage(w http.ResponseWriter, r *http.Request) {
 		j.closed(s, w, r, http.StatusOK)
 		return
 	}
-	form := &jobForm{Action: j.Path, Job: j.Typed(), Vehicle: j.Vehicle.ID, SpentTyped: true, ChargedTyped: true, Focus: "service"}
+	form := &jobForm{Action: j.path(), Job: j.Typed(), Vehicle: j.Vehicle.ID, SpentTyped: true, ChargedTyped: true, Focus: "service"}
 	j.render(s, w, r, http.StatusOK, form)
 }
 
@@ -346,34 +253,20 @@ func (s *Server) editJob(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	form := jobFormFrom(r, j.Path)
-	form.Vehicle = j.Vehicle.ID
-	var err error
-	picked := r.PostFormValue("vehicle")
+	form, err := j.scope.sentForm(r, j.path())
 	switch {
 	case j.Vehicle.Archived:
 		// Records refuses this too. Checking it first means a mistake on
 		// the form or an empty picker can't hide why the job can't change.
 		err = records.ErrArchivedJob
-	case j.OnVehicle:
-		err = s.records.EditJob(r.Context(), j.Number, j.Vehicle.ID, form.Job)
-	default:
-		err = s.records.EditJobOnPicked(r.Context(), j.Number, picked, form.Job)
+	case err == nil:
+		err = s.records.EditJob(r.Context(), j.Number, form.Vehicle, form.Job)
 	}
-	var problem *records.Problem
 	switch {
 	case errors.Is(err, records.ErrArchivedJob):
 		j.closed(s, w, r, http.StatusUnprocessableEntity)
 		return
-	case errors.As(err, &problem):
-		form.Message, form.Focus = problem.Message, "service"
-		switch {
-		case errors.Is(err, records.ErrNoVehiclePicked), errors.Is(err, records.ErrArchivedVehicle):
-			// The picker leaves out archived vehicles, so it starts empty.
-			form.Vehicle, form.Focus = 0, "vehicle"
-		case !j.OnVehicle:
-			form.Vehicle, _ = strconv.ParseInt(picked, 10, 64)
-		}
+	case j.scope.refuse(form, err):
 		j.render(s, w, r, http.StatusUnprocessableEntity, form)
 		return
 	case errors.Is(err, records.ErrNoJob), errors.Is(err, records.ErrNoVehicle):
@@ -383,7 +276,7 @@ func (s *Server) editJob(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, j.Back+"?saved="+strconv.FormatInt(j.Number, 10), http.StatusSeeOther)
+	http.Redirect(w, r, j.scope.back()+"?saved="+strconv.FormatInt(j.Number, 10), http.StatusSeeOther)
 }
 
 // deleteJobPage asks to confirm deleting the job, in place of the job form.
@@ -396,12 +289,8 @@ func (s *Server) deleteJobPage(w http.ResponseWriter, r *http.Request) {
 		j.closed(s, w, r, http.StatusOK)
 		return
 	}
-	on := ""
-	if !j.OnVehicle {
-		on = " on the " + j.Vehicle.Name()
-	}
-	ask := fmt.Sprintf("Delete job %d from %s%s: %s?", j.Number, j.Date.Format("Jan 2, 2006"), on, j.Work())
-	j.render(s, w, r, http.StatusOK, &jobForm{Action: j.Path + "/delete", Ask: ask})
+	ask := fmt.Sprintf("Delete job %d from %s%s: %s?", j.Number, j.Date.Format("Jan 2, 2006"), j.scope.onVehicle(j.Vehicle), j.Work())
+	j.render(s, w, r, http.StatusOK, &jobForm{Action: j.path() + "/delete", Ask: ask})
 }
 
 // closed shows that the job can't change because its vehicle is archived.
@@ -425,7 +314,7 @@ func (s *Server) deleteJob(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, j.Back+"?deleted="+strconv.FormatInt(j.Number, 10), http.StatusSeeOther)
+	http.Redirect(w, r, j.scope.back()+"?deleted="+strconv.FormatInt(j.Number, 10), http.StatusSeeOther)
 }
 
 // deletedMessage is the message after a delete, whose job number the
