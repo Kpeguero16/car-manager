@@ -1,0 +1,16 @@
+{{/* The question before deleting a vehicle, or why it can't be deleted. */}}
+{{define "pane"}}{{with .Vehicle}}
+    <div class="vform">
+      <h2>Delete the {{.Name}}?</h2>
+      {{- with $.Message}}
+      <p class="msg" role="alert">{{.}}</p>
+      <div class="row"><a class="btn" href="/vehicles/{{$.Vehicle.ID}}">Back to the vehicle</a></div>
+      {{- else}}
+      <p>{{.Customer}}'s vehicle has no jobs. Deleting it can't be undone.</p>
+      <form class="row" method="post" action="/vehicles/{{.ID}}/delete">
+        <a class="btn" href="/vehicles/{{.ID}}">Cancel</a>
+        <button class="btn danger" type="submit">Delete vehicle</button>
+      </form>
+      {{- end}}
+    </div>
+{{- end}}{{end}}

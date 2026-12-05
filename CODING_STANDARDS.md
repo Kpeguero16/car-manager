@@ -30,7 +30,7 @@ Add a table or column as a new step at the end of the `upgrades` list in `intern
 
 - Every change is a POST. When it saves, the server redirects to the page that shows the result.
 - When a form has a mistake, the server shows the form again with the message: status 422 for a `*Problem`, 401 for a wrong password on the sign-in page, and 429 with `Retry-After` during the wait after wrong guesses.
-- A handler passes its template one page struct, such as `formPage` or `vehiclesPage`.
+- A handler passes its template one page struct, such as `formPage` or `vehicleFormPage`. Each screen has its own.
 - A page that fills the tab defines the shell's `main` block, with its own `<main>` element.
 - The Content-Security-Policy starts with `default-src 'self'`, so inline scripts, `<style>` blocks and `style=` attributes don't run. Put JavaScript and CSS in static files.
 - Pages load only files the app serves, and the app never contacts the internet.
