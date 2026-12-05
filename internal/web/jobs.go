@@ -27,6 +27,17 @@ type jobForm struct {
 	// that amount, so the browser stops filling it in from the services.
 	SpentTyped   bool
 	ChargedTyped bool
+	// Removed is the services taken off the price list. They are not
+	// suggested, and typing one still fills in its amounts.
+	Removed []records.Service
+
+	// Number is the job being edited, or 0 for a new job. Cancel is where
+	// the form's Cancel leads when editing.
+	Number int64
+	Cancel string
+	// Ask is set when the form asks to confirm deleting job Number instead
+	// of showing its fields. It names the job.
+	Ask string
 }
 
 // jobFormFrom reads the job form as the mechanic sent it to action. The
@@ -70,9 +81,8 @@ func (s *Server) renderVehicle(w http.ResponseWriter, r *http.Request, status in
 		s.fail(w, r, err)
 		return
 	}
-	services, err := s.records.Services(r.Context())
-	if err != nil {
-		s.fail(w, r, err)
+	services, ok := s.priceLists(w, r, form)
+	if !ok {
 		return
 	}
 	page := vehiclesPage{Picked: v, Jobs: jobs, JobForm: form, PriceList: services}
@@ -81,6 +91,9 @@ func (s *Server) renderVehicle(w http.ResponseWriter, r *http.Request, status in
 			page.SavedNumber = j.Number
 			page.Saved = fmt.Sprintf("Saved job %d: %s.", j.Number, j.Work())
 		}
+	}
+	if page.Saved == "" {
+		page.Saved = deletedMessage(r)
 	}
 	if page.Saved != "" || form.Message != "" {
 		form.Focus = "service"
@@ -145,12 +158,11 @@ func (s *Server) renderAllJobs(w http.ResponseWriter, r *http.Request, status in
 		s.fail(w, r, err)
 		return
 	}
-	services, err := s.records.Services(r.Context())
-	if err != nil {
-		s.fail(w, r, err)
+	services, ok := s.priceLists(w, r, form)
+	if !ok {
 		return
 	}
-	page := vehiclesPage{AllOpen: true, AllJobs: all, JobForm: form, PriceList: services}
+	page := vehiclesPage{AllOpen: true, AllJobs: all, JobForm: form, PriceList: services, Saved: deletedMessage(r)}
 	for _, m := range all.Months {
 		for _, j := range m.Jobs {
 			if j.Number == saved {
@@ -160,6 +172,22 @@ func (s *Server) renderAllJobs(w http.ResponseWriter, r *http.Request, status in
 		}
 	}
 	s.renderVehicles(w, r, status, page)
+}
+
+// priceLists returns the price list for the job form, and puts the removed
+// services in form. It answers with an error page and returns false when
+// they can't be read.
+func (s *Server) priceLists(w http.ResponseWriter, r *http.Request, form *jobForm) ([]records.Service, bool) {
+	services, err := s.records.Services(r.Context())
+	if err != nil {
+		s.fail(w, r, err)
+		return nil, false
+	}
+	if form.Removed, err = s.records.RemovedServices(r.Context()); err != nil {
+		s.fail(w, r, err)
+		return nil, false
+	}
+	return services, true
 }
 
 // addJobOnAllJobs saves a job from the form on "All jobs", on the vehicle
@@ -225,4 +253,148 @@ func (s *Server) startDate(r *http.Request) string {
 		return today
 	}
 	return date
+}
+
+// jobRoutes serves "Edit" and "Delete" on each job row. Each has an address
+// on the vehicle's page and one on "All jobs", and leads back to the page it
+// was opened from.
+func (s *Server) jobRoutes() {
+	for _, path := range []string{"/vehicles/{id}/jobs/{number}", "/jobs/{number}"} {
+		s.mux.Handle("GET "+path+"/edit", s.signedIn(http.HandlerFunc(s.editJobPage)))
+		s.mux.Handle("POST "+path, s.signedIn(http.HandlerFunc(s.editJob)))
+		s.mux.Handle("GET "+path+"/delete", s.signedIn(http.HandlerFunc(s.deleteJobPage)))
+		s.mux.Handle("POST "+path+"/delete", s.signedIn(http.HandlerFunc(s.deleteJob)))
+	}
+}
+
+// pickedJob reads the job named in the address. On a vehicle's page the job
+// must be on that vehicle. It answers 404 and returns false when there is
+// no such job. back is the page the job was opened from, and path is the
+// job's own address under it.
+func (s *Server) pickedJob(w http.ResponseWriter, r *http.Request) (j records.VehicleJob, back, path string, ok bool) {
+	number, err := strconv.ParseInt(r.PathValue("number"), 10, 64)
+	if err != nil {
+		http.NotFound(w, r)
+		return j, "", "", false
+	}
+	j, err = s.records.Job(r.Context(), number)
+	if errors.Is(err, records.ErrNoJob) {
+		http.NotFound(w, r)
+		return j, "", "", false
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return j, "", "", false
+	}
+	if id := r.PathValue("id"); id != "" {
+		if id != strconv.FormatInt(j.Vehicle.ID, 10) {
+			http.NotFound(w, r)
+			return j, "", "", false
+		}
+		return j, vehiclePath(j.Vehicle.ID), fmt.Sprintf("%s/%d", jobsPath(j.Vehicle.ID), number), true
+	}
+	return j, "/vehicles", fmt.Sprintf("/jobs/%d", number), true
+}
+
+// renderJobPage shows the page the job was opened from, with form above
+// its jobs.
+func (s *Server) renderJobPage(w http.ResponseWriter, r *http.Request, status int, j records.VehicleJob, form *jobForm) {
+	if r.PathValue("id") != "" {
+		s.renderVehicle(w, r, status, j.Vehicle, form, 0)
+		return
+	}
+	form.Picker = true
+	s.renderAllJobs(w, r, status, form, 0)
+}
+
+// editJobPage opens the job in the job form, with its saved amounts counted
+// as typed, so that adding a service leaves them alone.
+func (s *Server) editJobPage(w http.ResponseWriter, r *http.Request) {
+	j, back, path, ok := s.pickedJob(w, r)
+	if !ok {
+		return
+	}
+	form := &jobForm{Action: path, Number: j.Number, Cancel: back, Job: j.Typed(), Vehicle: j.Vehicle.ID,
+		SpentTyped: true, ChargedTyped: true, Focus: "service"}
+	s.renderJobPage(w, r, http.StatusOK, j, form)
+}
+
+// editJob saves the edited job. On "All jobs" the picker can move it to
+// another vehicle.
+func (s *Server) editJob(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "The app could not read this form.", http.StatusBadRequest)
+		return
+	}
+	j, back, path, ok := s.pickedJob(w, r)
+	if !ok {
+		return
+	}
+	form := jobFormFrom(r, path)
+	form.Number, form.Cancel, form.Vehicle = j.Number, back, j.Vehicle.ID
+	var err error
+	picked := r.PostFormValue("vehicle")
+	if r.PathValue("id") != "" {
+		err = s.records.EditJob(r.Context(), j.Number, j.Vehicle.ID, form.Job)
+	} else {
+		err = s.records.EditJobOnPicked(r.Context(), j.Number, picked, form.Job)
+	}
+	var problem *records.Problem
+	switch {
+	case errors.Is(err, records.ErrNoVehiclePicked):
+		form.Message, form.Vehicle, form.Focus = records.ErrNoVehiclePicked.Message, 0, "vehicle"
+		s.renderJobPage(w, r, http.StatusUnprocessableEntity, j, form)
+		return
+	case errors.As(err, &problem):
+		form.Message, form.Focus = problem.Message, "service"
+		if picked != "" {
+			form.Vehicle, _ = strconv.ParseInt(picked, 10, 64)
+		}
+		s.renderJobPage(w, r, http.StatusUnprocessableEntity, j, form)
+		return
+	case errors.Is(err, records.ErrNoJob), errors.Is(err, records.ErrNoVehicle):
+		http.NotFound(w, r)
+		return
+	case err != nil:
+		s.fail(w, r, err)
+		return
+	}
+	http.Redirect(w, r, back+"?saved="+strconv.FormatInt(j.Number, 10), http.StatusSeeOther)
+}
+
+// deleteJobPage asks to confirm deleting the job, in place of the job form.
+func (s *Server) deleteJobPage(w http.ResponseWriter, r *http.Request) {
+	j, back, path, ok := s.pickedJob(w, r)
+	if !ok {
+		return
+	}
+	ask := fmt.Sprintf("Delete job %d, %s on %s?", j.Number, j.Work(), j.Date.Format("Jan 2, 2006"))
+	if r.PathValue("id") == "" {
+		ask = fmt.Sprintf("Delete job %d on the %s, %s on %s?", j.Number, j.Vehicle.Name(), j.Work(), j.Date.Format("Jan 2, 2006"))
+	}
+	form := &jobForm{Action: path + "/delete", Number: j.Number, Cancel: back, Ask: ask}
+	s.renderJobPage(w, r, http.StatusOK, j, form)
+}
+
+func (s *Server) deleteJob(w http.ResponseWriter, r *http.Request) {
+	j, back, _, ok := s.pickedJob(w, r)
+	if !ok {
+		return
+	}
+	err := s.records.DeleteJob(r.Context(), j.Number)
+	if err != nil && !errors.Is(err, records.ErrNoJob) {
+		s.fail(w, r, err)
+		return
+	}
+	http.Redirect(w, r, back+"?deleted="+strconv.FormatInt(j.Number, 10), http.StatusSeeOther)
+}
+
+// deletedMessage is the message after a delete, whose job number the
+// address carries, or "".
+func deletedMessage(r *http.Request) string {
+	n, err := strconv.ParseInt(r.URL.Query().Get("deleted"), 10, 64)
+	if err != nil || r.Method != http.MethodGet {
+		return ""
+	}
+	return fmt.Sprintf("Deleted job %d.", n)
 }

@@ -286,7 +286,7 @@ func logJobsInChrome(t *testing.T, ctx context.Context, vehicleURL string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		row, err := chromedp.Run(ctx, chromedp.Text(chromedp.CSS(`tr.new`)))
+		row, err := chromedp.Run(ctx, chromedp.Evaluate[string](`[...document.querySelectorAll("tr.new td:not(.acts)")].map((c) => c.innerText).join(" ")`))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -461,7 +461,7 @@ func allJobsInChrome(t *testing.T, ctx context.Context, appURL string) {
 		rows, err := chromedp.Run(ctx, chromedp.Evaluate[[]string](`[...document.querySelectorAll("#all-jobs tbody tr, #all-totals, #filter-none")]
 			.filter((r) => r.checkVisibility())
 			.map((r) => r.cells
-				? [...r.cells].map((c) => c.innerText.trim().replace(/\s+/g, " ")).join(" | ")
+				? [...r.cells].filter((c) => !c.classList.contains("acts")).map((c) => c.innerText.trim().replace(/\s+/g, " ")).join(" | ")
 				: [...(r.children.length ? r.children : [r])].map((c) => c.innerText.trim().replace(/\s+/g, " ")).join(" "))`))
 		if err != nil {
 			t.Fatal(err)
