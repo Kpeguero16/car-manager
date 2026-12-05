@@ -5,6 +5,7 @@
       <input type="search" id="find" placeholder="Find a vehicle or customer" aria-label="Find a vehicle or customer" autocomplete="off">
     </div>
     <div class="slist">
+      <a class="srow all{{if .AllOpen}} on{{end}}" href="/vehicles"{{if .AllOpen}} aria-current="page"{{end}}>All jobs <span class="dim num">{{.JobCount}}</span></a>
       {{- range .Customers}}
       <section class="cust">
         <h3 class="sgrp">{{.Name}}</h3>
@@ -22,6 +23,9 @@
     <form class="vform" method="post" action="{{.Action}}">
       <h2>{{.Title}}</h2>
       {{with .Message}}<p class="msg" role="alert">{{.}}</p>{{end}}
+      {{- if .ForAllJobs}}
+      <input type="hidden" name="for" value="all-jobs">
+      {{- end}}
       <div class="f3">
         <label>Year <input name="year" inputmode="numeric" maxlength="4" value="{{.Vehicle.Year}}"></label>
         <label>Make <input name="make" value="{{.Vehicle.Make}}" required autofocus></label>
@@ -55,12 +59,53 @@
       </div>
     </div>
     {{- end}}
-    {{- with .JobForm}}
+    {{- if .JobForm}}
+    {{- template "jobform" .}}
+    {{- if $.Jobs.Jobs}}
+    <table class="jobs">
+      <thead><tr><th>Date</th><th>Work done</th><th class="r">Odometer</th><th class="r">Spent</th><th class="r">Charged</th><th class="r">Profit</th></tr></thead>
+      <tbody>
+        {{- range $.Jobs.Jobs}}
+        <tr{{if eq .Number $.SavedNumber}} class="new"{{end}}><td class="nowrap">{{.Date.Format "Jan 2, 2006"}}</td><td>{{.Work}}{{with .Note}}<div class="dim sm">{{.}}</div>{{end}}</td><td class="r num dim">{{.Odometer}}</td><td class="r num">{{.Spent}}</td><td class="r num">{{.Charged}}</td><td class="r num"><b>{{.Profit.Signed}}</b></td></tr>
+        {{- end}}
+      </tbody>
+    </table>
+    {{- else}}
+    <p class="empty dim">Nothing logged for this vehicle yet.</p>
+    {{- end}}
+    {{- end}}
+    {{- else if .Customers}}
+    {{- template "jobform" .}}
+    {{- template "alljobs" .}}
+    {{- else}}
+    <p class="empty dim">No vehicles yet. Add one with "+ New vehicle".</p>
+    {{- end}}
+  </div>
+</main>
+<script src="/static/vehicles.js" defer></script>
+{{end}}
+
+{{/* The job form, above a vehicle's jobs or on "All jobs". On "All jobs" it
+     has a vehicle picker, with the vehicles grouped by customer. */}}
+{{define "jobform"}}{{with .JobForm}}
     <form class="entry" id="job-form" method="post" action="{{.Action}}">
       {{with $.Saved}}<p class="ok" role="status">{{.}}</p>{{end}}
       {{with .Message}}<p class="msg" role="alert">{{.}}</p>{{end}}
-      <div class="e1">
+      <div class="e1{{if .Picker}} pick{{end}}">
         <label>Date <input type="date" name="date" value="{{.Job.Date}}" required></label>
+        {{- if .Picker}}
+        <label>Vehicle <select name="vehicle" id="vehicle"{{if eq .Focus "vehicle"}} autofocus{{end}}>
+          <option value="">Choose…</option>
+          {{- range $.Customers}}
+          <optgroup label="{{.Name}}">
+            {{- range .Vehicles}}
+            <option value="{{.ID}}"{{if eq .ID $.JobForm.Vehicle}} selected{{end}}>{{.Name}}</option>
+            {{- end}}
+          </optgroup>
+          {{- end}}
+          <option value="new">+ New vehicle…</option>
+        </select></label>
+        {{- end}}
         <div class="fld">
           <span id="services-label">What did you do?</span>
           <div class="tok" id="picked">
@@ -69,7 +114,7 @@
             {{- end}}
             <input id="service" list="services" aria-labelledby="services-label" autocomplete="off"
               placeholder="{{if .Job.Services}}Add another…{{else if $.PriceList}}Type a service, like oil{{else}}Type your first service, then Enter{{end}}"
-              {{- if or $.Saved .Message}} autofocus{{end}}>
+              {{- if eq .Focus "service"}} autofocus{{end}}>
           </div>
           <datalist id="services">
             {{- range $.PriceList}}
@@ -88,26 +133,30 @@
       <input type="hidden" name="spent_typed" value="{{if .SpentTyped}}1{{end}}">
       <input type="hidden" name="charged_typed" value="{{if .ChargedTyped}}1{{end}}">
     </form>
-    {{- if $.Jobs.Jobs}}
-    <table class="jobs">
-      <thead><tr><th>Date</th><th>Work done</th><th class="r">Odometer</th><th class="r">Spent</th><th class="r">Charged</th><th class="r">Profit</th></tr></thead>
+    <script src="/static/jobs.js" defer></script>
+{{- end}}{{end}}
+
+{{/* "All jobs": every job on every vehicle by month, newest first, with a
+     filter above and the totals below. The filter runs in alljobs.js over
+     the rows here, and redoes each month's totals and the totals below. */}}
+{{define "alljobs"}}{{with .AllJobs}}
+    {{- if .Count}}
+    <div class="lbar"><input type="search" id="filter" placeholder="Filter by vehicle, customer, service or note" aria-label="Filter jobs" autocomplete="off"></div>
+    <table class="jobs all" id="all-jobs">
+      <thead><tr><th>Date</th><th>Vehicle</th><th>Work done</th><th class="r">Spent</th><th class="r">Charged</th><th class="r">Profit</th></tr></thead>
+      {{- range .Months}}
       <tbody>
-        {{- range $.Jobs.Jobs}}
-        <tr{{if eq .Number $.SavedNumber}} class="new"{{end}}><td class="nowrap">{{.Date.Format "Jan 2, 2006"}}</td><td>{{.Work}}{{with .Note}}<div class="dim sm">{{.}}</div>{{end}}</td><td class="r num dim">{{.Odometer}}</td><td class="r num">{{.Spent}}</td><td class="r num">{{.Charged}}</td><td class="r num"><b>{{.Profit.Signed}}</b></td></tr>
+        <tr class="mrow"><td colspan="3">{{.Start.Format "January 2006"}} · <span data-count>{{len .Jobs}} job{{if ne (len .Jobs) 1}}s{{end}}</span></td><td class="r num" data-total="spent">{{.Spent}}</td><td class="r num" data-total="charged">{{.Charged}}</td><td class="r num" data-total="profit">{{.Profit.Signed}}</td></tr>
+        {{- range .Jobs}}
+        <tr{{if eq .Number $.SavedNumber}} class="new"{{end}} data-find="{{.Vehicle.Name}} {{.Vehicle.Customer}} {{.Work}} {{.Note}}" data-spent="{{.Spent.Plain}}" data-charged="{{.Charged.Plain}}"><td class="nowrap">{{.Date.Format "Jan 2"}}</td><td><a href="/vehicles/{{.Vehicle.ID}}"><b>{{.Vehicle.Name}}</b></a> <span class="dim">· {{.Vehicle.Customer}}</span></td><td>{{.Work}}{{with .Note}}<div class="dim sm">{{.}}</div>{{end}}</td><td class="r num">{{.Spent}}</td><td class="r num">{{.Charged}}</td><td class="r num"><b>{{.Profit.Signed}}</b></td></tr>
         {{- end}}
       </tbody>
+      {{- end}}
     </table>
+    <p class="empty dim" id="filter-none" hidden>Nothing matches.</p>
+    <p class="foot num" id="all-totals"><span class="dim grow" data-count>All jobs · {{.Count}}</span><span><span class="dim">Spent</span> <span data-total="spent">{{.Spent}}</span></span><span><span class="dim">Charged</span> <span data-total="charged">{{.Charged}}</span></span><span><span class="dim">Profit</span> <span data-total="profit">{{.Profit.Signed}}</span></span></p>
+    <script src="/static/alljobs.js" defer></script>
     {{- else}}
-    <p class="empty dim">Nothing logged for this vehicle yet.</p>
+    <p class="empty dim">No jobs yet. Log the first one above.</p>
     {{- end}}
-    <script src="/static/jobs.js" defer></script>
-    {{- end}}
-    {{- else if .Customers}}
-    <p class="empty dim">Pick a vehicle on the left.</p>
-    {{- else}}
-    <p class="empty dim">No vehicles yet. Add one with "+ New vehicle".</p>
-    {{- end}}
-  </div>
-</main>
-<script src="/static/vehicles.js" defer></script>
-{{end}}
+{{- end}}{{end}}

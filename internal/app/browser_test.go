@@ -39,8 +39,8 @@ func newChrome(t *testing.T) context.Context {
 }
 
 // TestInABrowserFromAnEmptyApp runs one flow from an empty app, the way the
-// mechanic would: set up, sign out and in again, add vehicles, find one and
-// log jobs on it.
+// mechanic would: set up, sign out and in again, add vehicles, find one, log
+// jobs on it, log more on "All jobs" and filter them there.
 func TestInABrowserFromAnEmptyApp(t *testing.T) {
 	ctx := newChrome(t)
 	a := apptest.New(t)
@@ -176,7 +176,7 @@ func TestInABrowserFromAnEmptyApp(t *testing.T) {
 	}
 	shown := func() string {
 		t.Helper()
-		rows, err := chromedp.Run(ctx, chromedp.Evaluate[[]string](`[...document.querySelectorAll(".slist a")].filter(a => a.checkVisibility()).map(a => a.textContent.trim())`))
+		rows, err := chromedp.Run(ctx, chromedp.Evaluate[[]string](`[...document.querySelectorAll(".slist .cust a")].filter(a => a.checkVisibility()).map(a => a.textContent.trim())`))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -209,6 +209,7 @@ func TestInABrowserFromAnEmptyApp(t *testing.T) {
 	}
 
 	logJobsInChrome(t, ctx, a.URL+"/vehicles/1")
+	allJobsInChrome(t, ctx, a.URL)
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -222,6 +223,23 @@ func TestInABrowserFromAnEmptyApp(t *testing.T) {
 			t.Errorf("a page requested %s, which is not on the app", u)
 		}
 	}
+}
+
+// pressEnter presses Enter in the focused field. The service box cancels
+// that Enter, and a real keyboard then sends no character. SendKeys with
+// "\r" would send one anyway, which submits the form, so this sends only the
+// key down and up, as chromedp's docs show.
+func pressEnter() chromedp.Action[chromedp.Void] {
+	return chromedp.Func(func(ctx context.Context, tg *chromedp.Target) error {
+		for _, typ := range []input.DispatchKeyEventType{input.DispatchKeyEventTypeRawKeyDown, input.DispatchKeyEventTypeKeyUp} {
+			if _, err := cdp.Call(ctx, tg, input.DispatchKeyEvent, input.DispatchKeyEventParams{
+				Type: typ, Key: "Enter", Code: "Enter", WindowsVirtualKeyCode: 13, NativeVirtualKeyCode: 13,
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // logJobsInChrome logs three jobs on the vehicle at vehicleURL, which has
@@ -275,22 +293,9 @@ func logJobsInChrome(t *testing.T, ctx context.Context, vehicleURL string) {
 		return message, strings.Join(strings.Fields(row), " ")
 	}
 	service := chromedp.CSS(`#service`)
-	// addService types into the service box and presses Enter. The page
-	// cancels that Enter, and a real keyboard then sends no character.
-	// SendKeys with "\r" would send one anyway, which submits the form, so
-	// this sends only the key down and up, as chromedp's docs show.
 	addService := func(typed string) {
 		t.Helper()
-		do(chromedp.SendKeys(service, typed), chromedp.Func(func(ctx context.Context, tg *chromedp.Target) error {
-			for _, typ := range []input.DispatchKeyEventType{input.DispatchKeyEventTypeRawKeyDown, input.DispatchKeyEventTypeKeyUp} {
-				if _, err := cdp.Call(ctx, tg, input.DispatchKeyEvent, input.DispatchKeyEventParams{
-					Type: typ, Key: "Enter", Code: "Enter", WindowsVirtualKeyCode: 13, NativeVirtualKeyCode: 13,
-				}); err != nil {
-					return err
-				}
-			}
-			return nil
-		}))
+		do(chromedp.SendKeys(service, typed), pressEnter())
 	}
 
 	do(chromedp.Navigate(vehicleURL), chromedp.WaitVisible(service))
@@ -351,5 +356,164 @@ func logJobsInChrome(t *testing.T, ctx context.Context, vehicleURL string) {
 	message, row = saved(chromedp.SendKeys(service, "\r"))
 	if message != "Saved job 1003: Oil change, Wiper blades." || row != "Nov 18, 2026 Oil change, Wiper blades $30.90 $100.00 +$69.10" {
 		t.Errorf("after the third save the message is %q and the highlighted row %q", message, row)
+	}
+}
+
+// allJobsInChrome works on "All jobs" after logJobsInChrome has logged three
+// jobs on the Accord on November 18. It adds a vehicle from the picker and
+// logs its first job, logs a job in October on the F-150, and filters the
+// list.
+func allJobsInChrome(t *testing.T, ctx context.Context, appURL string) {
+	t.Helper()
+	do := func(steps ...chromedp.Action[chromedp.Void]) {
+		t.Helper()
+		if err := chromedp.Do(ctx, steps...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(script string) string {
+		t.Helper()
+		v, err := chromedp.Run(ctx, chromedp.Evaluate[string](script))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	// pick picks the vehicle named name in the picker, as a click on it
+	// would.
+	pick := func(name string) {
+		t.Helper()
+		do(chromedp.Evaluate[chromedp.Void](`{
+			const s = document.getElementById("vehicle");
+			s.value = [...s.options].find((o) => o.text === ` + "`" + name + "`" + `).value;
+			s.dispatchEvent(new Event("change", { bubbles: true }));
+		}`))
+	}
+	picked := func() string { return read(`document.getElementById("vehicle").selectedOptions[0].text`) }
+	date := func() string { return read(`document.querySelector('#job-form [name="date"]').value`) }
+
+	do(chromedp.Navigate(appURL+"/vehicles"), chromedp.WaitVisible(chromedp.CSS(`#vehicle`)))
+	// He saved the Accord's jobs with November 18, which follows him here.
+	if got := date(); got != "2026-11-18" {
+		t.Errorf("All jobs starts on %s, want 2026-11-18 as he last saved", got)
+	}
+
+	// "+ New vehicle…" opens the vehicle form, and saving comes back with
+	// the new vehicle picked and the cursor in the services box.
+	pick("+ New vehicle…")
+	do(chromedp.WaitVisible(chromedp.CSS(`input[name="make"]`)))
+	for name, typed := range map[string]string{"year": "2008", "make": "Toyota", "model": "Tacoma", "customer": "Marcus Bell"} {
+		do(chromedp.SendKeys(chromedp.CSS(`input[name="`+name+`"]`), typed))
+	}
+	do(chromedp.Click(chromedp.CSS(`form.vform button[type="submit"]`)), chromedp.WaitVisible(chromedp.CSS(`#vehicle`)))
+	if got := picked(); got != "2008 Toyota Tacoma" {
+		t.Errorf("back on All jobs the picker shows %q, want the new 2008 Toyota Tacoma", got)
+	}
+	if got := read(`document.activeElement.id`); got != "service" {
+		t.Errorf("back on All jobs the cursor is in %q, want the services box", got)
+	}
+	save := func(fields map[string]string) string {
+		t.Helper()
+		do(chromedp.SendKeys(chromedp.CSS(`#service`), fields["service"]), pressEnter())
+		for _, name := range []string{"spent", "charged", "note"} {
+			if fields[name] != "" {
+				do(chromedp.SendKeys(chromedp.CSS(`#job-form [name="`+name+`"]`), fields[name]))
+			}
+		}
+		do(chromedp.Evaluate[chromedp.Void](`document.body.dataset.before = "save"`),
+			chromedp.Click(chromedp.CSS(`#job-form button[type="submit"]`)),
+			chromedp.WaitVisible(chromedp.CSS(`body:not([data-before]) .ok`)))
+		return read(`document.querySelector(".ok").textContent`)
+	}
+	if got := save(map[string]string{"service": "battery", "spent": "150", "charged": "180"}); got != "Saved job 1004 on the 2008 Toyota Tacoma: Battery." {
+		t.Errorf("after saving on All jobs the message is %q", got)
+	}
+	if got := picked(); got != "Choose…" {
+		t.Errorf("after a save the picker shows %q, want Choose…", got)
+	}
+	if got := read(`document.activeElement.id`); got != "vehicle" {
+		t.Errorf("after a save the cursor is in %q, want the picker", got)
+	}
+
+	// With no vehicle picked the app says why it refused the job, and the
+	// form keeps what he typed.
+	do(chromedp.SendKeys(chromedp.CSS(`#service`), "inspection"), pressEnter(),
+		chromedp.Evaluate[chromedp.Void](`document.body.dataset.before = "save"`),
+		chromedp.Click(chromedp.CSS(`#job-form button[type="submit"]`)),
+		chromedp.WaitVisible(chromedp.CSS(`body:not([data-before]) .msg`)))
+	if got := read(`document.querySelector(".msg").textContent`); got != "Pick the vehicle the job was on." {
+		t.Errorf("a job with no vehicle shows %q", got)
+	}
+	do(chromedp.SetValue(chromedp.CSS(`#job-form [name="date"]`), "2026-10-02"))
+	pick("Ford F-150")
+	do(chromedp.Evaluate[chromedp.Void](`document.body.dataset.before = "save"`),
+		chromedp.SendKeys(chromedp.CSS(`#job-form [name="charged"]`), "60"),
+		chromedp.SendKeys(chromedp.CSS(`#job-form [name="note"]`), "Brakes squeal\r"),
+		chromedp.WaitVisible(chromedp.CSS(`body:not([data-before]) .ok`)))
+	if got := date(); got != "2026-10-02" {
+		t.Errorf("after a save on All jobs the date is %s, want 2026-10-02 as he set it", got)
+	}
+
+	// The filter matches the vehicle, the customer, a service or the note,
+	// and the month rows and totals follow what is shown.
+	shown := func() string {
+		t.Helper()
+		rows, err := chromedp.Run(ctx, chromedp.Evaluate[[]string](`[...document.querySelectorAll("#all-jobs tbody tr, #all-totals, #filter-none")]
+			.filter((r) => r.checkVisibility())
+			.map((r) => r.cells
+				? [...r.cells].map((c) => c.innerText.trim().replace(/\s+/g, " ")).join(" | ")
+				: [...(r.children.length ? r.children : [r])].map((c) => c.innerText.trim().replace(/\s+/g, " ")).join(" "))`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(rows, "\n")
+	}
+	everyJob := []string{
+		"November 2026 · 4 jobs | $211.80 | $360.00 | +$148.20",
+		"Nov 18 | 2008 Toyota Tacoma · Marcus Bell | Battery | $150.00 | $180.00 | +$30.00",
+		"Nov 18 | 2014 Honda Accord · Marcus Bell | Oil change, Wiper blades | $30.90 | $100.00 | +$69.10",
+		"Nov 18 | 2014 Honda Accord · Marcus Bell | Oil change | $12.50 | $45.00 | +$32.50",
+		"Nov 18 | 2014 Honda Accord · Marcus Bell | Wiper blades | $18.40 | $35.00 | +$16.60",
+		"October 2026 · 1 job | $0.00 | $60.00 | +$60.00",
+		"Oct 2 | Ford F-150 · Dee Rowan | Inspection Brakes squeal | $0.00 | $60.00 | +$60.00",
+		"All jobs · 5 Spent $211.80 Charged $420.00 Profit +$208.20",
+	}
+	typed := ""
+	for _, tc := range []struct {
+		query string
+		want  []string
+	}{
+		{"", everyJob},
+		{"dee", []string{
+			"October 2026 · 1 job | $0.00 | $60.00 | +$60.00",
+			"Oct 2 | Ford F-150 · Dee Rowan | Inspection Brakes squeal | $0.00 | $60.00 | +$60.00",
+			"Filtered · 1 Spent $0.00 Charged $60.00 Profit +$60.00",
+		}},
+		{"WIPER", []string{
+			"November 2026 · 2 jobs | $49.30 | $135.00 | +$85.70",
+			"Nov 18 | 2014 Honda Accord · Marcus Bell | Oil change, Wiper blades | $30.90 | $100.00 | +$69.10",
+			"Nov 18 | 2014 Honda Accord · Marcus Bell | Wiper blades | $18.40 | $35.00 | +$16.60",
+			"Filtered · 2 Spent $49.30 Charged $135.00 Profit +$85.70",
+		}},
+		{"squeal", []string{
+			"October 2026 · 1 job | $0.00 | $60.00 | +$60.00",
+			"Oct 2 | Ford F-150 · Dee Rowan | Inspection Brakes squeal | $0.00 | $60.00 | +$60.00",
+			"Filtered · 1 Spent $0.00 Charged $60.00 Profit +$60.00",
+		}},
+		{"tacoma", []string{
+			"November 2026 · 1 job | $150.00 | $180.00 | +$30.00",
+			"Nov 18 | 2008 Toyota Tacoma · Marcus Bell | Battery | $150.00 | $180.00 | +$30.00",
+			"Filtered · 1 Spent $150.00 Charged $180.00 Profit +$30.00",
+		}},
+		{"zzz", []string{"Nothing matches."}},
+		// Clearing the filter shows every job again.
+		{"", everyJob},
+	} {
+		do(chromedp.SendKeys(chromedp.CSS(`#filter`), strings.Repeat(kb.Backspace, len(typed))+tc.query))
+		typed = tc.query
+		want := strings.Join(tc.want, "\n")
+		if got := shown(); got != want {
+			t.Errorf("filtering %q shows\n%s\nwant\n%s", tc.query, got, want)
+		}
 	}
 }
