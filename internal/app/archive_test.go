@@ -119,6 +119,9 @@ func TestAnArchivedVehicleOpensWithItsJobsAndTakesNoNewOnes(t *testing.T) {
 		t.Errorf("a job on the archived vehicle got status %d, want 422", p.Status)
 	}
 	p.Shows(t, "This vehicle is archived. Bring it back to log a job on it.")
+	if !strings.Contains(p.Body, `value="Inspection"`) {
+		t.Errorf("the refused form lost the service he typed")
+	}
 	if got := jobRows(t, b.Get(accordPage)); !sameRows(got, want) {
 		t.Errorf("the refused job was saved: the vehicle lists %v", got)
 	}
@@ -249,13 +252,13 @@ func TestDeleteIsRefusedForAVehicleWithJobs(t *testing.T) {
 	if strings.Contains(b.Get(accordPage).Body, accordPage+`/delete"`) {
 		t.Errorf("a vehicle with jobs offers Delete")
 	}
-	b.Get(accordPage+"/delete").Shows(t, "This vehicle has jobs, so it can't be deleted. Archive it instead.")
+	b.Get(accordPage+"/delete").Shows(t, "This vehicle has jobs, so it can't be deleted.")
 
 	p := b.Post(accordPage+"/delete", nil)
 	if p.Status != http.StatusUnprocessableEntity {
 		t.Errorf("deleting a vehicle with jobs got status %d, want 422", p.Status)
 	}
-	p.Shows(t, "This vehicle has jobs, so it can't be deleted. Archive it instead.")
+	p.Shows(t, "This vehicle has jobs, so it can't be deleted.")
 	p.Lacks(t, "Delete vehicle")
 	if got := jobRows(t, b.Get(accordPage)); len(got) != 1 {
 		t.Errorf("after the refused delete the vehicle lists %v", got)

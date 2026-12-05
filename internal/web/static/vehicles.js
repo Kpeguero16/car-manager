@@ -6,11 +6,11 @@
   const box = document.getElementById("find");
   const none = document.getElementById("find-none");
   if (!box || !none) return;
-  const archived = document.getElementById("show-archived");
+  const archivedSwitch = document.getElementById("show-archived");
 
   function filter() {
     const query = box.value.trim().toLowerCase();
-    const showArchived = archived !== null && archived.checked;
+    const showArchived = archivedSwitch !== null && archivedSwitch.checked;
     let shown = 0;
     for (const customer of document.querySelectorAll(".slist .cust")) {
       let left = 0;
@@ -27,7 +27,7 @@
   }
 
   box.addEventListener("input", filter);
-  if (archived) archived.addEventListener("change", filter);
+  if (archivedSwitch) archivedSwitch.addEventListener("change", filter);
   // The browser may put back what was typed, and the switch, when the
   // mechanic goes back to this page.
   filter();

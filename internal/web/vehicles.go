@@ -28,13 +28,13 @@ func (s *Server) vehicleRoutes() {
 
 type vehiclesPage struct {
 	shellPage
-	// Customers are every vehicle by customer, archived ones included. Active
-	// leaves archived vehicles out, for the vehicle picker.
+	// Customers are every vehicle by customer, archived ones included.
+	// Pickable leaves archived vehicles out, for the vehicle picker.
 	Customers []records.Customer
-	Active    []records.Customer
+	Pickable  []records.Customer
 	// AnyArchived is true when some vehicle is archived, so the list offers
-	// the "show archived" switch. ShowArchived starts it on, as it does when
-	// the picked vehicle is archived.
+	// the "show archived" switch. ShowArchived turns the switch on, which
+	// happens when the picked vehicle is archived.
 	AnyArchived  bool
 	ShowArchived bool
 	// Picked is the vehicle open on the right. Its ID is 0 when none is.
@@ -88,16 +88,16 @@ func (s *Server) renderVehicles(w http.ResponseWriter, r *http.Request, status i
 	page.shellPage = shellPage{Tab: Tabs[0], Tabs: Tabs}
 	page.Customers = customers
 	for _, c := range customers {
-		active := records.Customer{Name: c.Name}
+		pickable := records.Customer{Name: c.Name}
 		for _, v := range c.Vehicles {
 			if v.Archived {
 				page.AnyArchived = true
 			} else {
-				active.Vehicles = append(active.Vehicles, v)
+				pickable.Vehicles = append(pickable.Vehicles, v)
 			}
 		}
-		if active.Vehicles != nil {
-			page.Active = append(page.Active, active)
+		if pickable.Vehicles != nil {
+			page.Pickable = append(page.Pickable, pickable)
 		}
 	}
 	page.ShowArchived = page.Picked.Archived

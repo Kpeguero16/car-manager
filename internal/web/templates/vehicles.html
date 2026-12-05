@@ -89,15 +89,13 @@
     </div>
     {{- end}}
     {{- if .JobForm}}
-    {{- if .Picked.Archived}}
+    {{- if and .Picked.Archived (not .JobForm.Message)}}
     <div class="entry">
-      {{- with .JobForm.Message}}
-      <p class="msg" role="alert">{{.}}</p>
-      {{- else}}
       <p class="dim">This vehicle is archived, so it takes no new jobs. Bring it back to log one.</p>
-      {{- end}}
     </div>
     {{- else}}
+    {{- /* A job refused because the vehicle was archived after the form
+           opened keeps what he typed, for after "Bring back". */}}
     {{- template "jobform" .}}
     {{- end}}
     {{- if $.Jobs.Jobs}}
@@ -135,7 +133,7 @@
         {{- if .Picker}}
         <label>Vehicle <select name="vehicle" id="vehicle"{{if eq .Focus "vehicle"}} autofocus{{end}}>
           <option value="">Choose…</option>
-          {{- range $.Active}}
+          {{- range $.Pickable}}
           <optgroup label="{{.Name}}">
             {{- range .Vehicles}}
             <option value="{{.ID}}"{{if eq .ID $.JobForm.Vehicle}} selected{{end}}>{{.Name}}</option>

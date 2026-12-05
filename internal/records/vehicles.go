@@ -61,7 +61,7 @@ var ErrNoVehicle = errors.New("records: no such vehicle")
 var ErrArchivedVehicle = &Problem{"This vehicle is archived. Bring it back to log a job on it."}
 
 // ErrVehicleHasJobs is the *Problem for deleting a vehicle that has jobs.
-var ErrVehicleHasJobs = &Problem{"This vehicle has jobs, so it can't be deleted. Archive it instead."}
+var ErrVehicleHasJobs = &Problem{"This vehicle has jobs, so it can't be deleted."}
 
 var fourDigits = regexp.MustCompile(`^[1-9][0-9]{3}$`)
 
