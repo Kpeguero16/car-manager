@@ -82,6 +82,7 @@ func New(s *signin.SignIn, r *records.Records, c clock.Clock) (*Server, error) {
 	srv.mux.Handle("POST /signout", srv.signedIn(http.HandlerFunc(srv.signOut)))
 	srv.mux.Handle("GET /{$}", srv.signedIn(http.RedirectHandler(Tabs[0].Path, http.StatusSeeOther)))
 	srv.vehicleRoutes()
+	srv.jobRoutes()
 	if err := srv.addSettings(); err != nil {
 		return nil, err
 	}

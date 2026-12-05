@@ -40,7 +40,7 @@ func newChrome(t *testing.T) context.Context {
 
 // TestInABrowserFromAnEmptyApp runs one flow from an empty app, the way the
 // mechanic would: set up, sign out and in again, add vehicles, find one, log
-// jobs on it, log more on "All jobs" and filter them there.
+// jobs on it, log more on "All jobs" and filter them there, then edit a job.
 func TestInABrowserFromAnEmptyApp(t *testing.T) {
 	ctx := newChrome(t)
 	a := apptest.New(t)
@@ -210,6 +210,7 @@ func TestInABrowserFromAnEmptyApp(t *testing.T) {
 
 	logJobsInChrome(t, ctx, a.URL+"/vehicles/1")
 	allJobsInChrome(t, ctx, a.URL)
+	editJobInChrome(t, ctx, a.URL)
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -286,7 +287,7 @@ func logJobsInChrome(t *testing.T, ctx context.Context, vehicleURL string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		row, err := chromedp.Run(ctx, chromedp.Text(chromedp.CSS(`tr.new`)))
+		row, err := chromedp.Run(ctx, chromedp.Evaluate[string](`[...document.querySelectorAll("tr.new td:not(.acts)")].map((c) => c.innerText).join(" ")`))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -360,9 +361,9 @@ func logJobsInChrome(t *testing.T, ctx context.Context, vehicleURL string) {
 }
 
 // allJobsInChrome works on "All jobs" after logJobsInChrome has logged three
-// jobs on the Accord on November 18. It adds a vehicle from the picker and
-// logs its first job, logs a job in October on the F-150, and filters the
-// list.
+// jobs on the Accord on November 18. Partway through a job it adds a vehicle
+// from the picker, comes back to the job and saves it on that vehicle. It
+// logs a job in October on the F-150, and filters the list.
 func allJobsInChrome(t *testing.T, ctx context.Context, appURL string) {
 	t.Helper()
 	do := func(steps ...chromedp.Action[chromedp.Void]) {
@@ -398,8 +399,22 @@ func allJobsInChrome(t *testing.T, ctx context.Context, appURL string) {
 		t.Errorf("All jobs starts on %s, want 2026-11-18 as he last saved", got)
 	}
 
-	// "+ New vehicle…" opens the vehicle form, and saving comes back with
-	// the new vehicle picked and the cursor in the services box.
+	// form reads the date, the picked services and the two amounts.
+	form := func() string {
+		return read(`[document.querySelector('#job-form [name="date"]').value,
+			[...document.querySelectorAll("#picked .chip input")].map((i) => i.value).join(", "),
+			document.querySelector('#job-form [name="spent"]').value,
+			document.querySelector('#job-form [name="charged"]').value].join(" | ")`)
+	}
+
+	// He starts a job, then finds its vehicle isn't on the list.
+	// "+ New vehicle…" opens the vehicle form, and saving comes back to the
+	// job he was typing, with the new vehicle picked and the cursor in the
+	// services box.
+	do(chromedp.SetValue(chromedp.CSS(`#job-form [name="date"]`), "2026-11-19"),
+		chromedp.SendKeys(chromedp.CSS(`#service`), "battery"), pressEnter(),
+		chromedp.SendKeys(chromedp.CSS(`#job-form [name="spent"]`), "150"),
+		chromedp.SendKeys(chromedp.CSS(`#job-form [name="charged"]`), "180"))
 	pick("+ New vehicle…")
 	do(chromedp.WaitVisible(chromedp.CSS(`input[name="make"]`)))
 	for name, typed := range map[string]string{"year": "2008", "make": "Toyota", "model": "Tacoma", "customer": "Marcus Bell"} {
@@ -412,20 +427,13 @@ func allJobsInChrome(t *testing.T, ctx context.Context, appURL string) {
 	if got := read(`document.activeElement.id`); got != "service" {
 		t.Errorf("back on All jobs the cursor is in %q, want the services box", got)
 	}
-	save := func(fields map[string]string) string {
-		t.Helper()
-		do(chromedp.SendKeys(chromedp.CSS(`#service`), fields["service"]), pressEnter())
-		for _, name := range []string{"spent", "charged", "note"} {
-			if fields[name] != "" {
-				do(chromedp.SendKeys(chromedp.CSS(`#job-form [name="`+name+`"]`), fields[name]))
-			}
-		}
-		do(chromedp.Evaluate[chromedp.Void](`document.body.dataset.before = "save"`),
-			chromedp.Click(chromedp.CSS(`#job-form button[type="submit"]`)),
-			chromedp.WaitVisible(chromedp.CSS(`body:not([data-before]) .ok`)))
-		return read(`document.querySelector(".ok").textContent`)
+	if got := form(); got != "2026-11-19 | Battery | 150 | 180" {
+		t.Fatalf("back on All jobs the form reads %q, want the job he was typing", got)
 	}
-	if got := save(map[string]string{"service": "battery", "spent": "150", "charged": "180"}); got != "Saved job 1004 on the 2008 Toyota Tacoma: Battery." {
+	do(chromedp.Evaluate[chromedp.Void](`document.body.dataset.before = "save"`),
+		chromedp.Click(chromedp.CSS(`#job-form button[type="submit"]`)),
+		chromedp.WaitVisible(chromedp.CSS(`body:not([data-before]) .ok`)))
+	if got := read(`document.querySelector(".ok").textContent`); got != "Saved job 1004 on the 2008 Toyota Tacoma: Battery." {
 		t.Errorf("after saving on All jobs the message is %q", got)
 	}
 	if got := picked(); got != "Choose…" {
@@ -461,7 +469,7 @@ func allJobsInChrome(t *testing.T, ctx context.Context, appURL string) {
 		rows, err := chromedp.Run(ctx, chromedp.Evaluate[[]string](`[...document.querySelectorAll("#all-jobs tbody tr, #all-totals, #filter-none")]
 			.filter((r) => r.checkVisibility())
 			.map((r) => r.cells
-				? [...r.cells].map((c) => c.innerText.trim().replace(/\s+/g, " ")).join(" | ")
+				? [...r.cells].filter((c) => !c.classList.contains("acts")).map((c) => c.innerText.trim().replace(/\s+/g, " ")).join(" | ")
 				: [...(r.children.length ? r.children : [r])].map((c) => c.innerText.trim().replace(/\s+/g, " ")).join(" "))`))
 		if err != nil {
 			t.Fatal(err)
@@ -470,7 +478,7 @@ func allJobsInChrome(t *testing.T, ctx context.Context, appURL string) {
 	}
 	everyJob := []string{
 		"November 2026 · 4 jobs | $211.80 | $360.00 | +$148.20",
-		"Nov 18 | 2008 Toyota Tacoma · Marcus Bell | Battery | $150.00 | $180.00 | +$30.00",
+		"Nov 19 | 2008 Toyota Tacoma · Marcus Bell | Battery | $150.00 | $180.00 | +$30.00",
 		"Nov 18 | 2014 Honda Accord · Marcus Bell | Oil change, Wiper blades | $30.90 | $100.00 | +$69.10",
 		"Nov 18 | 2014 Honda Accord · Marcus Bell | Oil change | $12.50 | $45.00 | +$32.50",
 		"Nov 18 | 2014 Honda Accord · Marcus Bell | Wiper blades | $18.40 | $35.00 | +$16.60",
@@ -502,7 +510,7 @@ func allJobsInChrome(t *testing.T, ctx context.Context, appURL string) {
 		}},
 		{"tacoma", []string{
 			"November 2026 · 1 job | $150.00 | $180.00 | +$30.00",
-			"Nov 18 | 2008 Toyota Tacoma · Marcus Bell | Battery | $150.00 | $180.00 | +$30.00",
+			"Nov 19 | 2008 Toyota Tacoma · Marcus Bell | Battery | $150.00 | $180.00 | +$30.00",
 			"Filtered · 1 Spent $150.00 Charged $180.00 Profit +$30.00",
 		}},
 		{"zzz", []string{"Nothing matches."}},
@@ -515,5 +523,81 @@ func allJobsInChrome(t *testing.T, ctx context.Context, appURL string) {
 		if got := shown(); got != want {
 			t.Errorf("filtering %q shows\n%s\nwant\n%s", tc.query, got, want)
 		}
+	}
+}
+
+// editJobInChrome runs after allJobsInChrome. It removes Inspection from the
+// price list and checks that typing it on a job still fills in its amounts.
+// Then it edits the Accord's oil change: adding a service leaves the saved
+// amounts alone, and the saved job keeps its number.
+func editJobInChrome(t *testing.T, ctx context.Context, appURL string) {
+	t.Helper()
+	do := func(steps ...chromedp.Action[chromedp.Void]) {
+		t.Helper()
+		if err := chromedp.Do(ctx, steps...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(script string) string {
+		t.Helper()
+		v, err := chromedp.Run(ctx, chromedp.Evaluate[string](script))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	// form reads the picked services and the two amounts.
+	form := func() string {
+		return read(`[[...document.querySelectorAll("#picked .chip input")].map((i) => i.value).join(", "),
+			document.querySelector('#job-form [name="spent"]').value,
+			document.querySelector('#job-form [name="charged"]').value].join(" | ")`)
+	}
+	// reload runs the steps and waits for the page they lead to.
+	reload := func(wait string, steps ...chromedp.Action[chromedp.Void]) {
+		t.Helper()
+		do(chromedp.Evaluate[chromedp.Void](`document.body.dataset.before = "load"`))
+		do(steps...)
+		do(chromedp.WaitVisible(chromedp.CSS(`body:not([data-before]) ` + wait)))
+	}
+	service := chromedp.CSS(`#service`)
+
+	// Jobs use Inspection, so Remove hides it.
+	do(chromedp.Navigate(appURL+"/prices"), chromedp.WaitVisible(chromedp.CSS(`table.prices`)))
+	reload("table.prices", chromedp.Evaluate[chromedp.Void](`[...document.querySelectorAll("table.prices tr")]
+		.find((tr) => tr.querySelector('input[name="name"]')?.value === "Inspection")
+		.querySelector('button[form^="remove-"]').click()`))
+
+	do(chromedp.Navigate(appURL+"/vehicles/1"), chromedp.WaitVisible(service))
+	if got := read(`[...document.querySelectorAll("#services option")].map((o) => o.value).join(", ")`); strings.Contains(got, "Inspection") {
+		t.Errorf("the job form suggests %q, which holds the removed Inspection", got)
+	}
+	do(chromedp.SendKeys(service, "inspection"), pressEnter())
+	if got := form(); got != "Inspection |  | 60.00" {
+		t.Errorf("typing the removed Inspection leaves the form reading %q, want its amounts", got)
+	}
+
+	// Edit opens the oil change with its saved amounts.
+	reload(".ehead", chromedp.Click(chromedp.CSS(`a[href="/vehicles/1/jobs/1002/edit"]`)))
+	if got := read(`document.querySelector(".ehead").textContent`); got != "Edit job 1002" {
+		t.Errorf("the form's heading reads %q", got)
+	}
+	if got := form(); got != "Oil change | 12.50 | 45.00" {
+		t.Errorf("the edit form reads %q", got)
+	}
+	do(chromedp.SendKeys(service, "wiper"), pressEnter())
+	if got := form(); got != "Oil change, Wiper blades | 12.50 | 45.00" {
+		t.Errorf("adding a service to the saved job leaves the form reading %q, want the saved amounts", got)
+	}
+	do(chromedp.SetValue(chromedp.CSS(`#job-form [name="charged"]`), "60"))
+	reload(".ok", chromedp.Click(chromedp.CSS(`#job-form button[type="submit"]`)))
+	if got := read(`document.querySelector(".ok").textContent`); got != "Saved job 1002: Oil change, Wiper blades." {
+		t.Errorf("after saving the edit the message is %q", got)
+	}
+	row := read(`[...document.querySelectorAll("tr.new td:not(.acts)")].map((c) => c.innerText).join(" ")`)
+	if got := strings.Join(strings.Fields(row), " "); got != "Nov 18, 2026 Oil change, Wiper blades $12.50 $60.00 +$47.50" {
+		t.Errorf("the edited job reads %q", got)
+	}
+	if got := strings.Join(strings.Fields(read(`document.querySelector(".totals").innerText`)), " "); got != "Charged $195.00 · Spent $61.80 · Profit +$133.20" {
+		t.Errorf("after the edit the vehicle's totals read %q", got)
 	}
 }

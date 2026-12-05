@@ -2,7 +2,6 @@ package records
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"strconv"
@@ -52,37 +51,16 @@ func (r *Records) AllJobs(ctx context.Context) (EveryJob, error) {
 
 func (r *Records) allJobs(ctx context.Context) (EveryJob, error) {
 	var e EveryJob
-	rows, err := r.db.QueryContext(ctx,
-		`SELECT j.id, j.date, j.odometer, j.spent_cents, j.charged_cents, j.note,
-			v.id, COALESCE(CAST(v.year AS TEXT), ''), v.make, v.model, v.customer, v.plate, v.vin
-		FROM jobs j JOIN vehicles v ON v.id = j.vehicle_id
-		ORDER BY j.date DESC, j.id DESC`)
+	jobs, err := r.readJobs(ctx, "")
 	if err != nil {
 		return e, err
 	}
-	defer rows.Close()
-	// where finds a job by its number: its month and its place there.
-	type place struct{ month, job int }
-	where := map[int64]place{}
-	for rows.Next() {
-		var j VehicleJob
-		var date string
-		var odometer sql.NullInt64
-		v := &j.Vehicle
-		if err := rows.Scan(&j.Number, &date, &odometer, &j.Spent, &j.Charged, &j.Note,
-			&v.ID, &v.Year, &v.Make, &v.Model, &v.Customer, &v.Plate, &v.VIN); err != nil {
-			return e, err
-		}
-		if j.Date, err = time.Parse(DateLayout, date); err != nil {
-			return e, err
-		}
-		j.Odometer = Odometer{Reading: odometer.Int64, Known: odometer.Valid}
+	for _, j := range jobs {
 		start := time.Date(j.Date.Year(), j.Date.Month(), 1, 0, 0, 0, 0, time.UTC)
 		if n := len(e.Months); n == 0 || !e.Months[n-1].Start.Equal(start) {
 			e.Months = append(e.Months, Month{Start: start})
 		}
 		m := &e.Months[len(e.Months)-1]
-		where[j.Number] = place{len(e.Months) - 1, len(m.Jobs)}
 		m.Jobs = append(m.Jobs, j)
 		m.Spent += j.Spent
 		m.Charged += j.Charged
@@ -90,33 +68,7 @@ func (r *Records) allJobs(ctx context.Context) (EveryJob, error) {
 		e.Spent += j.Spent
 		e.Charged += j.Charged
 	}
-	if err := rows.Err(); err != nil {
-		return e, err
-	}
-	rows.Close()
-
-	rows, err = r.db.QueryContext(ctx,
-		`SELECT js.job_id, s.name FROM job_services js JOIN services s ON s.id = js.service_id
-		ORDER BY js.job_id, js.position`)
-	if err != nil {
-		return e, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var number int64
-		var name string
-		if err := rows.Scan(&number, &name); err != nil {
-			return e, err
-		}
-		at, ok := where[number]
-		if !ok {
-			// A job saved after the first query. It is not on this list.
-			continue
-		}
-		j := &e.Months[at.month].Jobs[at.job]
-		j.Services = append(j.Services, name)
-	}
-	return e, rows.Err()
+	return e, nil
 }
 
 // CountJobs returns the number of jobs on every vehicle.
@@ -146,4 +98,20 @@ func (r *Records) AddJobOnPicked(ctx context.Context, picked string, typed Typed
 		return 0, ErrNoVehiclePicked
 	}
 	return number, err
+}
+
+// EditJobOnPicked edits the job with the given number from the form on "All
+// jobs", moving it to the vehicle picked there. It returns
+// ErrNoVehiclePicked when there is no such vehicle, and otherwise does what
+// EditJob does.
+func (r *Records) EditJobOnPicked(ctx context.Context, number int64, picked string, typed TypedJob) error {
+	id, err := strconv.ParseInt(picked, 10, 64)
+	if err != nil {
+		return ErrNoVehiclePicked
+	}
+	err = r.EditJob(ctx, number, id, typed)
+	if errors.Is(err, ErrNoVehicle) {
+		return ErrNoVehiclePicked
+	}
+	return err
 }
