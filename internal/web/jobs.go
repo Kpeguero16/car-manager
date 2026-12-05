@@ -38,6 +38,9 @@ type jobForm struct {
 	// Ask is set when the form asks to confirm deleting job Number instead
 	// of showing its fields. It names the job.
 	Ask string
+	// Closed is set when the job's vehicle is archived. The form then shows
+	// only Message and Cancel.
+	Closed bool
 }
 
 // jobFormFrom reads the job form as the mechanic sent it to action. The
@@ -324,11 +327,11 @@ func (s *Server) editJobPage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	form := &jobForm{Action: j.Path, Job: j.Typed(), Vehicle: j.Vehicle.ID, SpentTyped: true, ChargedTyped: true, Focus: "service"}
 	if j.Vehicle.Archived {
-		// Only a page opened before the archive links here.
-		form.Message = records.ErrArchivedJob.Message
+		j.closed(s, w, r, http.StatusOK)
+		return
 	}
+	form := &jobForm{Action: j.Path, Job: j.Typed(), Vehicle: j.Vehicle.ID, SpentTyped: true, ChargedTyped: true, Focus: "service"}
 	j.render(s, w, r, http.StatusOK, form)
 }
 
@@ -359,6 +362,9 @@ func (s *Server) editJob(w http.ResponseWriter, r *http.Request) {
 	}
 	var problem *records.Problem
 	switch {
+	case errors.Is(err, records.ErrArchivedJob):
+		j.closed(s, w, r, http.StatusUnprocessableEntity)
+		return
 	case errors.As(err, &problem):
 		form.Message, form.Focus = problem.Message, "service"
 		switch {
@@ -386,23 +392,23 @@ func (s *Server) deleteJobPage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	message := ""
 	if j.Vehicle.Archived {
-		// Only a page opened before the archive links here.
-		message = records.ErrArchivedJob.Message
+		j.closed(s, w, r, http.StatusOK)
+		return
 	}
-	j.askToDelete(s, w, r, http.StatusOK, message)
-}
-
-// askToDelete shows the question that confirms deleting the job, with
-// message above it when there is one.
-func (j openJob) askToDelete(s *Server, w http.ResponseWriter, r *http.Request, status int, message string) {
 	on := ""
 	if !j.OnVehicle {
 		on = " on the " + j.Vehicle.Name()
 	}
 	ask := fmt.Sprintf("Delete job %d from %s%s: %s?", j.Number, j.Date.Format("Jan 2, 2006"), on, j.Work())
-	j.render(s, w, r, status, &jobForm{Action: j.Path + "/delete", Ask: ask, Message: message})
+	j.render(s, w, r, http.StatusOK, &jobForm{Action: j.Path + "/delete", Ask: ask})
+}
+
+// closed shows that the job can't change because its vehicle is archived.
+// Its rows have no "Edit" or "Delete", so only a page opened before the
+// archive leads here.
+func (j openJob) closed(s *Server, w http.ResponseWriter, r *http.Request, status int) {
+	j.render(s, w, r, status, &jobForm{Closed: true, Message: records.ErrArchivedJob.Message})
 }
 
 func (s *Server) deleteJob(w http.ResponseWriter, r *http.Request) {
@@ -412,7 +418,7 @@ func (s *Server) deleteJob(w http.ResponseWriter, r *http.Request) {
 	}
 	err := s.records.DeleteJob(r.Context(), j.Number)
 	if errors.Is(err, records.ErrArchivedJob) {
-		j.askToDelete(s, w, r, http.StatusUnprocessableEntity, records.ErrArchivedJob.Message)
+		j.closed(s, w, r, http.StatusUnprocessableEntity)
 		return
 	}
 	if err != nil && !errors.Is(err, records.ErrNoJob) {

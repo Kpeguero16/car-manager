@@ -58,11 +58,11 @@ func (p *Problem) Error() string { return p.Message }
 var ErrNoVehicle = errors.New("records: no such vehicle")
 
 // ErrArchivedVehicle is the *Problem for a job on an archived vehicle.
-var ErrArchivedVehicle = &Problem{"This vehicle is archived. Bring it back to log a job on it."}
+var ErrArchivedVehicle = &Problem{"This vehicle is archived, so bring it back to log a job on it."}
 
 // ErrArchivedJob is the *Problem for editing or deleting a job on an archived
 // vehicle. Its jobs stay as they are until it is brought back.
-var ErrArchivedJob = &Problem{"This job's vehicle is archived. Bring it back to change its jobs."}
+var ErrArchivedJob = &Problem{"This job's vehicle is archived, so bring it back to change the job."}
 
 // ErrVehicleHasJobs is the *Problem for deleting a vehicle that has jobs.
 var ErrVehicleHasJobs = &Problem{"This vehicle has jobs, so it can't be deleted."}

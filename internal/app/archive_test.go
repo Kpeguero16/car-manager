@@ -119,9 +119,9 @@ func TestAnArchivedVehicleOpensWithItsJobsAndTakesNoNewOnes(t *testing.T) {
 	if p.Status != http.StatusUnprocessableEntity {
 		t.Errorf("a job on the archived vehicle got status %d, want 422", p.Status)
 	}
-	p.Shows(t, "This vehicle is archived. Bring it back to log a job on it.")
-	if !strings.Contains(p.Body, `value="Inspection"`) {
-		t.Errorf("the refused form lost the service he typed")
+	p.Shows(t, "This vehicle is archived, so bring it back to log a job on it.")
+	if strings.Contains(p.Body, `id="job-form"`) {
+		t.Errorf("the refusal offers the job form again")
 	}
 	if got := jobRows(t, b.Get(accordPage)); !sameRows(got, want) {
 		t.Errorf("the refused job was saved: the vehicle lists %v", got)
@@ -142,7 +142,7 @@ func TestAllJobsLeavesAnArchivedVehicleOutOfThePickerAndRefusesItsJobs(t *testin
 	if p.Status != http.StatusUnprocessableEntity {
 		t.Errorf("a job on the archived vehicle got status %d, want 422", p.Status)
 	}
-	p.Shows(t, "This vehicle is archived. Bring it back to log a job on it.")
+	p.Shows(t, "This vehicle is archived, so bring it back to log a job on it.")
 	if !strings.Contains(p.Body, `<select name="vehicle" id="vehicle" autofocus>`) {
 		t.Errorf("the cursor is not in the picker")
 	}
@@ -301,15 +301,14 @@ func TestAnArchivedVehiclesJobsCannotBeEditedOrDeleted(t *testing.T) {
 	}
 
 	// A page opened before the archive still links to the forms. They say
-	// why, and the server refuses each change.
-	refused := "This job's vehicle is archived. Bring it back to change its jobs."
-	p = b.Get(accordPage + "/jobs/1001/edit")
-	p.Shows(t, refused, "archived", "Bring back")
-	for _, page := range []string{accordPage + "/jobs/1001/delete", "/jobs/1001/delete"} {
+	// why with no form to send, and the server refuses each change.
+	refused := "This job's vehicle is archived, so bring it back to change the job."
+	b.Get(accordPage+"/jobs/1001/edit").Shows(t, refused, "archived", "Bring back")
+	for _, page := range []string{accordPage + "/jobs/1001/edit", "/jobs/1001/edit", accordPage + "/jobs/1001/delete", "/jobs/1001/delete"} {
 		p := b.Get(page)
 		p.Shows(t, refused)
-		if strings.Contains(p.Body, ">Delete job</button>") {
-			t.Errorf("%s offers \"Delete job\", which can only fail", page)
+		if strings.Contains(p.Body, `id="job-form"`) {
+			t.Errorf("%s offers a form that can only be refused", page)
 		}
 	}
 	changed := job{date: "2026-11-18", services: []string{"Oil change"}, spent: "10", charged: "99"}.form()
@@ -336,8 +335,8 @@ func TestAnArchivedVehiclesJobsCannotBeEditedOrDeleted(t *testing.T) {
 			t.Errorf("POST %s gave status %d, want %d", try.path, p.Status, http.StatusUnprocessableEntity)
 		}
 		p.Shows(t, refused)
-		if try.form != nil && try.form.Get("charged") == "99" && !regexp.MustCompile(`name="charged"[^>]*value="99"`).MatchString(p.Body) {
-			t.Errorf("the refused edit lost the 99 he typed")
+		if strings.Contains(p.Body, `id="job-form"`) {
+			t.Errorf("the refusal of POST %s offers a form that can only be refused", try.path)
 		}
 	}
 	want := []jobRow{{"Nov 18, 2026", "Oil change", "", "$10.00", "$40.00", "+$30.00", false}}
@@ -352,7 +351,7 @@ func TestAnArchivedVehiclesJobsCannotBeEditedOrDeleted(t *testing.T) {
 	if p.Status != http.StatusUnprocessableEntity {
 		t.Errorf("moving a job onto the archived Accord gave status %d", p.Status)
 	}
-	p.Shows(t, "This vehicle is archived. Bring it back to log a job on it.")
+	p.Shows(t, "This vehicle is archived, so bring it back to log a job on it.")
 	if got := pickedVehicle(t, p); got != "" || !strings.Contains(p.Body, `id="vehicle" autofocus`) {
 		t.Errorf("after the refused move the picker shows %q and has no cursor, want none and the cursor", got)
 	}

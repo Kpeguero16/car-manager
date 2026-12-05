@@ -272,7 +272,7 @@ func (r *Records) addJob(ctx context.Context, vehicleID int64, j Job) (int64, er
 		return 0, err
 	}
 	defer tx.Rollback()
-	if err := vehicleExists(ctx, tx, vehicleID); err != nil {
+	if err := checkVehicleTakesJobs(ctx, tx, vehicleID); err != nil {
 		return 0, err
 	}
 	res, err := tx.ExecContext(ctx,
@@ -317,10 +317,10 @@ func (r *Records) editJob(ctx context.Context, number, vehicleID int64, j Job) e
 		return err
 	}
 	defer tx.Rollback()
-	if err := jobTakesChanges(ctx, tx, number); err != nil {
+	if err := checkJobTakesChanges(ctx, tx, number); err != nil {
 		return err
 	}
-	if err := vehicleExists(ctx, tx, vehicleID); err != nil {
+	if err := checkVehicleTakesJobs(ctx, tx, vehicleID); err != nil {
 		return err
 	}
 	res, err := tx.ExecContext(ctx,
@@ -364,7 +364,7 @@ func (r *Records) deleteJob(ctx context.Context, number int64) error {
 		return err
 	}
 	defer tx.Rollback()
-	if err := jobTakesChanges(ctx, tx, number); err != nil {
+	if err := checkJobTakesChanges(ctx, tx, number); err != nil {
 		return err
 	}
 	res, err := tx.ExecContext(ctx, "DELETE FROM jobs WHERE id = ?", number)
@@ -391,11 +391,11 @@ func dropUnusedRemoved(ctx context.Context, tx *sql.Tx) error {
 	return err
 }
 
-// jobTakesChanges returns ErrArchivedJob when the job with the given number
-// is on an archived vehicle. A job that does not exist is left for the
-// caller to find.
-func jobTakesChanges(ctx context.Context, tx *sql.Tx, number int64) error {
-	var archived int
+// checkJobTakesChanges returns ErrArchivedJob when the job with the given
+// number is on an archived vehicle. A job that does not exist is left for
+// the caller to find.
+func checkJobTakesChanges(ctx context.Context, tx *sql.Tx, number int64) error {
+	var archived bool
 	err := tx.QueryRowContext(ctx,
 		"SELECT v.archived FROM jobs j JOIN vehicles v ON v.id = j.vehicle_id WHERE j.id = ?", number).Scan(&archived)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -404,23 +404,24 @@ func jobTakesChanges(ctx context.Context, tx *sql.Tx, number int64) error {
 	if err != nil {
 		return err
 	}
-	if archived == 1 {
+	if archived {
 		return ErrArchivedJob
 	}
 	return nil
 }
 
-// vehicleExists returns ErrNoVehicle unless there is a vehicle with the
-// given ID, and ErrArchivedVehicle when it is archived.
-func vehicleExists(ctx context.Context, tx *sql.Tx, vehicleID int64) error {
-	var found, archived int
+// checkVehicleTakesJobs returns ErrNoVehicle unless there is a vehicle with
+// the given ID, and ErrArchivedVehicle when it is archived.
+func checkVehicleTakesJobs(ctx context.Context, tx *sql.Tx, vehicleID int64) error {
+	var found int
+	var archived bool
 	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*), COALESCE(MAX(archived), 0) FROM vehicles WHERE id = ?", vehicleID).Scan(&found, &archived); err != nil {
 		return err
 	}
 	if found == 0 {
 		return ErrNoVehicle
 	}
-	if archived == 1 {
+	if archived {
 		return ErrArchivedVehicle
 	}
 	return nil

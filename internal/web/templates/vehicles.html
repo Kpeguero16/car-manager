@@ -89,13 +89,16 @@
     </div>
     {{- end}}
     {{- if .JobForm}}
-    {{- if and .Picked.Archived (not .JobForm.Message)}}
+    {{- if .Picked.Archived}}
     <div class="entry">
+      {{- /* A job sent from a page opened before the archive was refused. */}}
+      {{- with .JobForm.Message}}
+      <p class="msg" role="alert">{{.}}</p>
+      {{- else}}
       <p class="dim">This vehicle is archived, so it takes no new jobs. Bring it back to log one.</p>
+      {{- end}}
     </div>
     {{- else}}
-    {{- /* A job refused because the vehicle was archived after the form
-           opened keeps what he typed, for after "Bring back". */}}
     {{- template "jobform" .}}
     {{- end}}
     {{- if $.Jobs.Jobs}}
@@ -125,15 +128,17 @@
 {{/* The job form, above a vehicle's jobs or on "All jobs". On "All jobs" it
      has a vehicle picker, with the vehicles grouped by customer. */}}
 {{define "jobform"}}{{with .JobForm}}
-    {{- if .Ask}}
+    {{- if .Closed}}
+    <div class="entry ask">
+      <p class="msg" role="alert">{{.Message}}</p>
+      <div class="row"><a class="btn" href="{{.Cancel}}">Cancel</a></div>
+    </div>
+    {{- else if .Ask}}
     <form class="entry ask" id="job-form" method="post" action="{{.Action}}">
-      {{with .Message}}<p class="msg" role="alert">{{.}}</p>{{end}}
       <p>{{.Ask}} You can't undo this.</p>
       <div class="row">
         <a class="btn" href="{{.Cancel}}">Cancel</a>
-        {{- if not .Message}}
         <button class="btn danger" type="submit" autofocus>Delete job</button>
-        {{- end}}
       </div>
     </form>
     {{- else}}
@@ -201,7 +206,8 @@
 {{- end}}{{end}}
 
 {{/* "Edit" and "Delete" at the end of a job row. The dot is the job's
-     address. A job on an archived vehicle gets an empty cell instead. */}}
+     address. The rows of an archived vehicle's jobs leave the cell empty
+     instead of using this. */}}
 {{define "jobacts"}}<td class="acts nowrap"><a class="act" href="{{.}}/edit">Edit</a> <a class="act" href="{{.}}/delete">Delete</a></td>{{end}}
 
 {{/* "All jobs": every job on every vehicle by month, newest first, with a
