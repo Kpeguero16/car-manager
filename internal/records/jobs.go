@@ -123,9 +123,10 @@ type Service struct {
 	Parts   Cents // what its parts usually cost
 }
 
-// Services returns the price list in alphabetical order.
+// Services returns the price list in alphabetical order. Removed services
+// are left out.
 func (r *Records) Services(ctx context.Context) ([]Service, error) {
-	rows, err := r.db.QueryContext(ctx, "SELECT id, name, charges_cents, parts_cents FROM services ORDER BY name COLLATE NOCASE, id")
+	rows, err := r.db.QueryContext(ctx, "SELECT id, name, charges_cents, parts_cents FROM services WHERE hidden = 0 ORDER BY name COLLATE NOCASE, id")
 	if err != nil {
 		return nil, fmt.Errorf("records: list services: %w", err)
 	}
@@ -210,7 +211,8 @@ func checkJob(typed TypedJob) (Job, error) {
 
 // AddJob saves a new job on the vehicle and returns the job's number. A
 // service that is not on the price list joins it. When it is the job's only
-// service it takes the job's amounts, and otherwise it starts at zero. AddJob
+// service it takes the job's amounts, and otherwise it starts at zero. A
+// removed service comes back with its old amounts. AddJob
 // returns a *Problem for a mistake on the form, and ErrNoVehicle when there
 // is no such vehicle.
 func (r *Records) AddJob(ctx context.Context, vehicleID int64, typed TypedJob) (int64, error) {
@@ -257,12 +259,13 @@ func (r *Records) addJob(ctx context.Context, vehicleID int64, j Job) (int64, er
 		charges, parts = j.Charged, j.Spent
 	}
 	for i, name := range j.Services {
-		// A new service is added; a known one is left as it is. Either
-		// way RETURNING gives its id.
+		// A new service is added. A known one keeps its name and amounts,
+		// and comes back on the price list if it was removed. Either way
+		// RETURNING gives its id.
 		var id int64
 		err := tx.QueryRowContext(ctx,
 			`INSERT INTO services (name, charges_cents, parts_cents) VALUES (?, ?, ?)
-			ON CONFLICT (name COLLATE NOCASE) DO UPDATE SET name = name RETURNING id`,
+			ON CONFLICT (name COLLATE NOCASE) DO UPDATE SET hidden = 0 RETURNING id`,
 			name, charges, parts).Scan(&id)
 		if err != nil {
 			return 0, err

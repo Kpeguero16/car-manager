@@ -1,0 +1,38 @@
+{{define "main"}}
+<main class="body" aria-label="{{.Tab.Name}}">
+  {{with .Saved}}<p class="ok" role="status">{{.}}</p>{{end}}
+  {{with .Message}}<p class="msg" role="alert">{{.}}</p>{{end}}
+  <p class="dim">
+    {{- if .Rows}}Your price list. Picking a service on a job fills in what you charge and what the parts usually cost.
+    {{- else}}Your price list is empty. Add services here, or type a new one while logging a job and it lands here with the amounts you typed.{{end -}}
+  </p>
+  {{- range .Rows}}
+  <form id="service-{{.ID}}" method="post" action="/prices/{{.ID}}"></form>
+  <form id="remove-{{.ID}}" method="post" action="/prices/{{.ID}}/remove"></form>
+  {{- end}}
+  <form id="new-service" method="post" action="/prices"></form>
+  <table class="prices">
+    <thead><tr><th>Service</th><th class="r">I charge ($)</th><th class="r">Parts usually cost ($)</th><th class="r">Profit</th><th></th></tr></thead>
+    <tbody>
+      {{- range .Rows}}
+      <tr{{if .New}} class="new"{{end}}>
+        <td><input form="service-{{.ID}}" name="name" value="{{.Name}}" aria-label="Service name" required></td>
+        <td class="n"><input form="service-{{.ID}}" class="r num" name="charges" inputmode="decimal" value="{{.Charges}}" aria-label="{{.Name}}: what you charge"></td>
+        <td class="n"><input form="service-{{.ID}}" class="r num" name="parts" inputmode="decimal" value="{{.Parts}}" aria-label="{{.Name}}: what the parts usually cost"></td>
+        <td class="r num">{{.Profit.Signed}}</td>
+        <td class="r nowrap"><button class="btn" form="service-{{.ID}}" type="submit">Save</button> <button class="btn" form="remove-{{.ID}}" type="submit">Remove</button></td>
+      </tr>
+      {{- end}}
+      {{- with .NewRow}}
+      <tr>
+        <td><input form="new-service" name="name" value="{{.Name}}" placeholder="New service" aria-label="New service" required{{if $.Message}}{{if not $.MessageID}} autofocus{{end}}{{end}}></td>
+        <td class="n"><input form="new-service" class="r num" name="charges" inputmode="decimal" value="{{.Charges}}" placeholder="0" aria-label="New service: what you charge"></td>
+        <td class="n"><input form="new-service" class="r num" name="parts" inputmode="decimal" value="{{.Parts}}" placeholder="0" aria-label="New service: what the parts usually cost"></td>
+        <td></td>
+        <td class="r"><button class="btn pri" form="new-service" type="submit">Add</button></td>
+      </tr>
+      {{- end}}
+    </tbody>
+  </table>
+</main>
+{{end}}
