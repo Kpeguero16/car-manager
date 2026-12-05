@@ -103,7 +103,7 @@
       <thead><tr><th>Date</th><th>Work done</th><th class="r">Odometer</th><th class="r">Spent</th><th class="r">Charged</th><th class="r">Profit</th><th class="acts"></th></tr></thead>
       <tbody>
         {{- range $.Jobs.Jobs}}
-        <tr{{if eq .Number $.SavedNumber}} class="new"{{end}}><td class="nowrap">{{.Date.Format "Jan 2, 2006"}}</td><td>{{.Work}}{{with .Note}}<div class="dim sm">{{.}}</div>{{end}}</td><td class="r num dim">{{.Odometer}}</td><td class="r num">{{.Spent}}</td><td class="r num">{{.Charged}}</td><td class="r num"><b>{{.Profit.Signed}}</b></td>{{template "jobacts" (printf "/vehicles/%d/jobs/%d" $.Picked.ID .Number)}}</tr>
+        <tr{{if eq .Number $.SavedNumber}} class="new"{{end}}><td class="nowrap">{{.Date.Format "Jan 2, 2006"}}</td><td>{{.Work}}{{with .Note}}<div class="dim sm">{{.}}</div>{{end}}</td><td class="r num dim">{{.Odometer}}</td><td class="r num">{{.Spent}}</td><td class="r num">{{.Charged}}</td><td class="r num"><b>{{.Profit.Signed}}</b></td>{{if $.Picked.Archived}}<td class="acts"></td>{{else}}{{template "jobacts" (printf "/vehicles/%d/jobs/%d" $.Picked.ID .Number)}}{{end}}</tr>
         {{- end}}
       </tbody>
     </table>
@@ -127,10 +127,13 @@
 {{define "jobform"}}{{with .JobForm}}
     {{- if .Ask}}
     <form class="entry ask" id="job-form" method="post" action="{{.Action}}">
+      {{with .Message}}<p class="msg" role="alert">{{.}}</p>{{end}}
       <p>{{.Ask}} You can't undo this.</p>
       <div class="row">
         <a class="btn" href="{{.Cancel}}">Cancel</a>
+        {{- if not .Message}}
         <button class="btn danger" type="submit" autofocus>Delete job</button>
+        {{- end}}
       </div>
     </form>
     {{- else}}
@@ -198,7 +201,7 @@
 {{- end}}{{end}}
 
 {{/* "Edit" and "Delete" at the end of a job row. The dot is the job's
-     address. */}}
+     address. A job on an archived vehicle gets an empty cell instead. */}}
 {{define "jobacts"}}<td class="acts nowrap"><a class="act" href="{{.}}/edit">Edit</a> <a class="act" href="{{.}}/delete">Delete</a></td>{{end}}
 
 {{/* "All jobs": every job on every vehicle by month, newest first, with a
@@ -213,7 +216,7 @@
       <tbody>
         <tr class="mrow"><td colspan="3">{{.Start.Format "January 2006"}} · <span data-count>{{len .Jobs}} job{{if ne (len .Jobs) 1}}s{{end}}</span></td><td class="r num" data-total="spent">{{.Spent}}</td><td class="r num" data-total="charged">{{.Charged}}</td><td class="r num" data-total="profit">{{.Profit.Signed}}</td><td class="acts"></td></tr>
         {{- range .Jobs}}
-        <tr{{if eq .Number $.SavedNumber}} class="new"{{end}} data-find="{{.Vehicle.Name}} {{.Vehicle.Customer}} {{.Work}} {{.Note}}" data-spent="{{.Spent.Plain}}" data-charged="{{.Charged.Plain}}"><td class="nowrap">{{.Date.Format "Jan 2"}}</td><td><a href="/vehicles/{{.Vehicle.ID}}"><b>{{.Vehicle.Name}}</b></a> <span class="dim">· {{.Vehicle.Customer}}</span></td><td>{{.Work}}{{with .Note}}<div class="dim sm">{{.}}</div>{{end}}</td><td class="r num">{{.Spent}}</td><td class="r num">{{.Charged}}</td><td class="r num"><b>{{.Profit.Signed}}</b></td>{{template "jobacts" (printf "/jobs/%d" .Number)}}</tr>
+        <tr{{if eq .Number $.SavedNumber}} class="new"{{end}} data-find="{{.Vehicle.Name}} {{.Vehicle.Customer}} {{.Work}} {{.Note}}" data-spent="{{.Spent.Plain}}" data-charged="{{.Charged.Plain}}"><td class="nowrap">{{.Date.Format "Jan 2"}}</td><td><a href="/vehicles/{{.Vehicle.ID}}"><b>{{.Vehicle.Name}}</b></a> <span class="dim">· {{.Vehicle.Customer}}</span></td><td>{{.Work}}{{with .Note}}<div class="dim sm">{{.}}</div>{{end}}</td><td class="r num">{{.Spent}}</td><td class="r num">{{.Charged}}</td><td class="r num"><b>{{.Profit.Signed}}</b></td>{{if .Vehicle.Archived}}<td class="acts"></td>{{else}}{{template "jobacts" (printf "/jobs/%d" .Number)}}{{end}}</tr>
         {{- end}}
       </tbody>
       {{- end}}

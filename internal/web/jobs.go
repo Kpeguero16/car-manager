@@ -325,6 +325,10 @@ func (s *Server) editJobPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	form := &jobForm{Action: j.Path, Job: j.Typed(), Vehicle: j.Vehicle.ID, SpentTyped: true, ChargedTyped: true, Focus: "service"}
+	if j.Vehicle.Archived {
+		// Only a page opened before the archive links here.
+		form.Message = records.ErrArchivedJob.Message
+	}
 	j.render(s, w, r, http.StatusOK, form)
 }
 
@@ -343,20 +347,25 @@ func (s *Server) editJob(w http.ResponseWriter, r *http.Request) {
 	form.Vehicle = j.Vehicle.ID
 	var err error
 	picked := r.PostFormValue("vehicle")
-	if j.OnVehicle {
+	switch {
+	case j.Vehicle.Archived:
+		// Records refuses this too. Checking it first means a mistake on
+		// the form or an empty picker can't hide why the job can't change.
+		err = records.ErrArchivedJob
+	case j.OnVehicle:
 		err = s.records.EditJob(r.Context(), j.Number, j.Vehicle.ID, form.Job)
-	} else {
+	default:
 		err = s.records.EditJobOnPicked(r.Context(), j.Number, picked, form.Job)
 	}
 	var problem *records.Problem
 	switch {
-	case errors.Is(err, records.ErrNoVehiclePicked):
-		form.Message, form.Vehicle, form.Focus = records.ErrNoVehiclePicked.Message, 0, "vehicle"
-		j.render(s, w, r, http.StatusUnprocessableEntity, form)
-		return
 	case errors.As(err, &problem):
 		form.Message, form.Focus = problem.Message, "service"
-		if !j.OnVehicle {
+		switch {
+		case errors.Is(err, records.ErrNoVehiclePicked), errors.Is(err, records.ErrArchivedVehicle):
+			// The picker leaves out archived vehicles, so it starts empty.
+			form.Vehicle, form.Focus = 0, "vehicle"
+		case !j.OnVehicle:
 			form.Vehicle, _ = strconv.ParseInt(picked, 10, 64)
 		}
 		j.render(s, w, r, http.StatusUnprocessableEntity, form)
@@ -377,12 +386,23 @@ func (s *Server) deleteJobPage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	message := ""
+	if j.Vehicle.Archived {
+		// Only a page opened before the archive links here.
+		message = records.ErrArchivedJob.Message
+	}
+	j.askToDelete(s, w, r, http.StatusOK, message)
+}
+
+// askToDelete shows the question that confirms deleting the job, with
+// message above it when there is one.
+func (j openJob) askToDelete(s *Server, w http.ResponseWriter, r *http.Request, status int, message string) {
 	on := ""
 	if !j.OnVehicle {
 		on = " on the " + j.Vehicle.Name()
 	}
 	ask := fmt.Sprintf("Delete job %d from %s%s: %s?", j.Number, j.Date.Format("Jan 2, 2006"), on, j.Work())
-	j.render(s, w, r, http.StatusOK, &jobForm{Action: j.Path + "/delete", Ask: ask})
+	j.render(s, w, r, status, &jobForm{Action: j.Path + "/delete", Ask: ask, Message: message})
 }
 
 func (s *Server) deleteJob(w http.ResponseWriter, r *http.Request) {
@@ -391,6 +411,10 @@ func (s *Server) deleteJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := s.records.DeleteJob(r.Context(), j.Number)
+	if errors.Is(err, records.ErrArchivedJob) {
+		j.askToDelete(s, w, r, http.StatusUnprocessableEntity, records.ErrArchivedJob.Message)
+		return
+	}
 	if err != nil && !errors.Is(err, records.ErrNoJob) {
 		s.fail(w, r, err)
 		return

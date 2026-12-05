@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"testing"
@@ -275,4 +276,94 @@ func TestArchiveBringBackAndDeleteOnAVehicleThatDoesNotExistAreNotFound(t *testi
 	if p := b.Get("/vehicles/1/delete"); p.Status != http.StatusNotFound {
 		t.Errorf("GET /vehicles/1/delete got status %d, want 404", p.Status)
 	}
+}
+
+func TestAnArchivedVehiclesJobsCannotBeEditedOrDeleted(t *testing.T) {
+	b, accordPage := vehicleWithJobs(t)
+	tacomaPage := addVehicle(t, b, tacoma).Path
+	logJob(t, b, accordPage, job{date: "2026-11-18", services: []string{"Oil change"}, spent: "10", charged: "40"})
+	logJob(t, b, tacomaPage, job{date: "2026-11-19", services: []string{"Inspection"}, charged: "50"})
+
+	// A job page shows its vehicle's heading as the vehicle page does.
+	p := b.Get(accordPage + "/jobs/1001/edit")
+	if strings.Contains(p.Body, `href="`+accordPage+`/delete"`) {
+		t.Errorf("editing a job offers to delete its vehicle, which has jobs")
+	}
+
+	archive(t, b, accordPage)
+	for _, page := range []string{accordPage, "/vehicles"} {
+		if body := b.Get(page).Body; strings.Contains(body, "/jobs/1001/edit") || strings.Contains(body, "/jobs/1001/delete") {
+			t.Errorf("%s offers Edit or Delete on a job of an archived vehicle", page)
+		}
+	}
+	if !strings.Contains(b.Get("/vehicles").Body, "/jobs/1002/edit") {
+		t.Errorf("All jobs has no Edit on the other vehicle's job")
+	}
+
+	// A page opened before the archive still links to the forms. They say
+	// why, and the server refuses each change.
+	refused := "This job's vehicle is archived. Bring it back to change its jobs."
+	p = b.Get(accordPage + "/jobs/1001/edit")
+	p.Shows(t, refused, "archived", "Bring back")
+	for _, page := range []string{accordPage + "/jobs/1001/delete", "/jobs/1001/delete"} {
+		p := b.Get(page)
+		p.Shows(t, refused)
+		if strings.Contains(p.Body, ">Delete job</button>") {
+			t.Errorf("%s offers \"Delete job\", which can only fail", page)
+		}
+	}
+	changed := job{date: "2026-11-18", services: []string{"Oil change"}, spent: "10", charged: "99"}.form()
+	moved := job{date: "2026-11-18", services: []string{"Oil change"}, spent: "10", charged: "40"}.form()
+	moved.Set("vehicle", idOf(tacomaPage))
+	// The edit form on "All jobs" can't show the archived vehicle in its
+	// picker, so it is sent with none picked.
+	unpicked := job{date: "2026-11-18", services: []string{"Oil change"}, spent: "10", charged: "40"}.form()
+	unpicked.Set("vehicle", "")
+	undated := job{services: []string{"Oil change"}, spent: "10", charged: "40"}.form()
+	for _, try := range []struct {
+		path string
+		form url.Values
+	}{
+		{accordPage + "/jobs/1001", changed},
+		{"/jobs/1001", moved},
+		{"/jobs/1001", unpicked},
+		{accordPage + "/jobs/1001", undated},
+		{accordPage + "/jobs/1001/delete", nil},
+		{"/jobs/1001/delete", nil},
+	} {
+		p := b.Post(try.path, try.form)
+		if p.Status != http.StatusUnprocessableEntity {
+			t.Errorf("POST %s gave status %d, want %d", try.path, p.Status, http.StatusUnprocessableEntity)
+		}
+		p.Shows(t, refused)
+		if try.form != nil && try.form.Get("charged") == "99" && !regexp.MustCompile(`name="charged"[^>]*value="99"`).MatchString(p.Body) {
+			t.Errorf("the refused edit lost the 99 he typed")
+		}
+	}
+	want := []jobRow{{"Nov 18, 2026", "Oil change", "", "$10.00", "$40.00", "+$30.00", false}}
+	if got := jobRows(t, b.Get(accordPage)); !sameRows(got, want) {
+		t.Errorf("after the refused changes the Accord lists %v, want %v", got, want)
+	}
+
+	// Nor can a job move onto an archived vehicle.
+	onto := job{date: "2026-11-19", services: []string{"Inspection"}, charged: "50"}.form()
+	onto.Set("vehicle", idOf(accordPage))
+	p = b.Post("/jobs/1002", onto)
+	if p.Status != http.StatusUnprocessableEntity {
+		t.Errorf("moving a job onto the archived Accord gave status %d", p.Status)
+	}
+	p.Shows(t, "This vehicle is archived. Bring it back to log a job on it.")
+	if got := pickedVehicle(t, p); got != "" || !strings.Contains(p.Body, `id="vehicle" autofocus`) {
+		t.Errorf("after the refused move the picker shows %q and has no cursor, want none and the cursor", got)
+	}
+	if got := jobRows(t, b.Get(tacomaPage)); len(got) != 1 {
+		t.Errorf("the Tacoma lists %v, want its inspection", got)
+	}
+
+	// Brought back, its jobs can change again.
+	b.Post(accordPage+"/bring-back", nil)
+	p = editJob(t, b, b.Get(accordPage), 1001, job{date: "2026-11-18", services: []string{"Oil change"}, spent: "10", charged: "99"})
+	p.Shows(t, "Saved job 1001: Oil change.")
+	p = b.Post(jobFormAction(t, openJobLink(t, b, p, 1001, "Delete")), nil)
+	p.Shows(t, "Deleted job 1001.", "Nothing logged for this vehicle yet.")
 }
