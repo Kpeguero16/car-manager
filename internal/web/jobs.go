@@ -38,6 +38,9 @@ type jobForm struct {
 	// Ask is set when the form asks to confirm deleting job Number instead
 	// of showing its fields. It names the job.
 	Ask string
+	// Closed is set when the job's vehicle is archived. The form then shows
+	// only Message and Cancel.
+	Closed bool
 }
 
 // jobFormFrom reads the job form as the mechanic sent it to action. The
@@ -206,8 +209,8 @@ func (s *Server) addJobOnAllJobs(w http.ResponseWriter, r *http.Request) {
 	case errors.As(err, &problem):
 		form.Message = problem.Message
 		form.Focus = "vehicle"
-		if !errors.Is(err, records.ErrNoVehiclePicked) {
-			// The picked vehicle exists, so the picker keeps it.
+		if !errors.Is(err, records.ErrNoVehiclePicked) && !errors.Is(err, records.ErrArchivedVehicle) {
+			// The picked vehicle takes jobs, so the picker keeps it.
 			form.Vehicle, _ = strconv.ParseInt(picked, 10, 64)
 			form.Focus = "service"
 		}
@@ -324,6 +327,10 @@ func (s *Server) editJobPage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if j.Vehicle.Archived {
+		j.closed(s, w, r, http.StatusOK)
+		return
+	}
 	form := &jobForm{Action: j.Path, Job: j.Typed(), Vehicle: j.Vehicle.ID, SpentTyped: true, ChargedTyped: true, Focus: "service"}
 	j.render(s, w, r, http.StatusOK, form)
 }
@@ -343,20 +350,28 @@ func (s *Server) editJob(w http.ResponseWriter, r *http.Request) {
 	form.Vehicle = j.Vehicle.ID
 	var err error
 	picked := r.PostFormValue("vehicle")
-	if j.OnVehicle {
+	switch {
+	case j.Vehicle.Archived:
+		// Records refuses this too. Checking it first means a mistake on
+		// the form or an empty picker can't hide why the job can't change.
+		err = records.ErrArchivedJob
+	case j.OnVehicle:
 		err = s.records.EditJob(r.Context(), j.Number, j.Vehicle.ID, form.Job)
-	} else {
+	default:
 		err = s.records.EditJobOnPicked(r.Context(), j.Number, picked, form.Job)
 	}
 	var problem *records.Problem
 	switch {
-	case errors.Is(err, records.ErrNoVehiclePicked):
-		form.Message, form.Vehicle, form.Focus = records.ErrNoVehiclePicked.Message, 0, "vehicle"
-		j.render(s, w, r, http.StatusUnprocessableEntity, form)
+	case errors.Is(err, records.ErrArchivedJob):
+		j.closed(s, w, r, http.StatusUnprocessableEntity)
 		return
 	case errors.As(err, &problem):
 		form.Message, form.Focus = problem.Message, "service"
-		if !j.OnVehicle {
+		switch {
+		case errors.Is(err, records.ErrNoVehiclePicked), errors.Is(err, records.ErrArchivedVehicle):
+			// The picker leaves out archived vehicles, so it starts empty.
+			form.Vehicle, form.Focus = 0, "vehicle"
+		case !j.OnVehicle:
 			form.Vehicle, _ = strconv.ParseInt(picked, 10, 64)
 		}
 		j.render(s, w, r, http.StatusUnprocessableEntity, form)
@@ -377,6 +392,10 @@ func (s *Server) deleteJobPage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if j.Vehicle.Archived {
+		j.closed(s, w, r, http.StatusOK)
+		return
+	}
 	on := ""
 	if !j.OnVehicle {
 		on = " on the " + j.Vehicle.Name()
@@ -385,12 +404,23 @@ func (s *Server) deleteJobPage(w http.ResponseWriter, r *http.Request) {
 	j.render(s, w, r, http.StatusOK, &jobForm{Action: j.Path + "/delete", Ask: ask})
 }
 
+// closed shows that the job can't change because its vehicle is archived.
+// Its rows have no "Edit" or "Delete", so only a page opened before the
+// archive leads here.
+func (j openJob) closed(s *Server, w http.ResponseWriter, r *http.Request, status int) {
+	j.render(s, w, r, status, &jobForm{Closed: true, Message: records.ErrArchivedJob.Message})
+}
+
 func (s *Server) deleteJob(w http.ResponseWriter, r *http.Request) {
 	j, ok := s.pickedJob(w, r)
 	if !ok {
 		return
 	}
 	err := s.records.DeleteJob(r.Context(), j.Number)
+	if errors.Is(err, records.ErrArchivedJob) {
+		j.closed(s, w, r, http.StatusUnprocessableEntity)
+		return
+	}
 	if err != nil && !errors.Is(err, records.ErrNoJob) {
 		s.fail(w, r, err)
 		return

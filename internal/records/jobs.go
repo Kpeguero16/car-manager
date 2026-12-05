@@ -252,15 +252,15 @@ var ErrNoJob = errors.New("records: no such job")
 // service that is not on the price list joins it. When it is the job's only
 // service it takes the job's amounts, and otherwise it starts at zero. A
 // removed service comes back with its old amounts. AddJob
-// returns a *Problem for a mistake on the form, and ErrNoVehicle when there
-// is no such vehicle.
+// returns a *Problem for a mistake on the form, ErrArchivedVehicle for an
+// archived vehicle, and ErrNoVehicle when there is no such vehicle.
 func (r *Records) AddJob(ctx context.Context, vehicleID int64, typed TypedJob) (int64, error) {
 	j, err := checkJob(typed)
 	if err != nil {
 		return 0, err
 	}
 	number, err := r.addJob(ctx, vehicleID, j)
-	if err != nil && !errors.Is(err, ErrNoVehicle) {
+	if err != nil && !errors.Is(err, ErrNoVehicle) && !errors.Is(err, ErrArchivedVehicle) {
 		return 0, fmt.Errorf("records: add a job to vehicle %d: %w", vehicleID, err)
 	}
 	return number, err
@@ -272,7 +272,7 @@ func (r *Records) addJob(ctx context.Context, vehicleID int64, j Job) (int64, er
 		return 0, err
 	}
 	defer tx.Rollback()
-	if err := vehicleExists(ctx, tx, vehicleID); err != nil {
+	if err := checkVehicleTakesJobs(ctx, tx, vehicleID); err != nil {
 		return 0, err
 	}
 	res, err := tx.ExecContext(ctx,
@@ -295,15 +295,17 @@ func (r *Records) addJob(ctx context.Context, vehicleID int64, j Job) (int64, er
 // it to the vehicle with vehicleID. The job keeps its number. Its services
 // follow the rules of AddJob, and a removed service that no job uses any
 // more is deleted. EditJob returns a *Problem for a mistake on
-// the form, ErrNoJob when there is no such job and ErrNoVehicle when there
-// is no such vehicle.
+// the form, ErrArchivedJob for a job on an archived vehicle,
+// ErrArchivedVehicle for a move to one, ErrNoJob when there is no such job
+// and ErrNoVehicle when there is no such vehicle.
 func (r *Records) EditJob(ctx context.Context, number, vehicleID int64, typed TypedJob) error {
 	j, err := checkJob(typed)
 	if err != nil {
 		return err
 	}
 	err = r.editJob(ctx, number, vehicleID, j)
-	if err != nil && !errors.Is(err, ErrNoVehicle) && !errors.Is(err, ErrNoJob) {
+	if err != nil && !errors.Is(err, ErrNoVehicle) && !errors.Is(err, ErrNoJob) &&
+		!errors.Is(err, ErrArchivedJob) && !errors.Is(err, ErrArchivedVehicle) {
 		return fmt.Errorf("records: edit job %d: %w", number, err)
 	}
 	return err
@@ -315,7 +317,10 @@ func (r *Records) editJob(ctx context.Context, number, vehicleID int64, j Job) e
 		return err
 	}
 	defer tx.Rollback()
-	if err := vehicleExists(ctx, tx, vehicleID); err != nil {
+	if err := checkJobTakesChanges(ctx, tx, number); err != nil {
+		return err
+	}
+	if err := checkVehicleTakesJobs(ctx, tx, vehicleID); err != nil {
 		return err
 	}
 	res, err := tx.ExecContext(ctx,
@@ -343,10 +348,11 @@ func (r *Records) editJob(ctx context.Context, number, vehicleID int64, j Job) e
 
 // DeleteJob deletes the job with the given number. Its number is never used
 // again. A removed service that no job uses any more is deleted too. It
-// returns ErrNoJob when there is no such job.
+// returns ErrArchivedJob for a job on an archived vehicle and ErrNoJob when
+// there is no such job.
 func (r *Records) DeleteJob(ctx context.Context, number int64) error {
 	err := r.deleteJob(ctx, number)
-	if err != nil && !errors.Is(err, ErrNoJob) {
+	if err != nil && !errors.Is(err, ErrNoJob) && !errors.Is(err, ErrArchivedJob) {
 		return fmt.Errorf("records: delete job %d: %w", number, err)
 	}
 	return err
@@ -358,6 +364,9 @@ func (r *Records) deleteJob(ctx context.Context, number int64) error {
 		return err
 	}
 	defer tx.Rollback()
+	if err := checkJobTakesChanges(ctx, tx, number); err != nil {
+		return err
+	}
 	res, err := tx.ExecContext(ctx, "DELETE FROM jobs WHERE id = ?", number)
 	if err != nil {
 		return err
@@ -382,15 +391,38 @@ func dropUnusedRemoved(ctx context.Context, tx *sql.Tx) error {
 	return err
 }
 
-// vehicleExists returns ErrNoVehicle unless there is a vehicle with the
-// given ID.
-func vehicleExists(ctx context.Context, tx *sql.Tx, vehicleID int64) error {
+// checkJobTakesChanges returns ErrArchivedJob when the job with the given
+// number is on an archived vehicle. A job that does not exist is left for
+// the caller to find.
+func checkJobTakesChanges(ctx context.Context, tx *sql.Tx, number int64) error {
+	var archived bool
+	err := tx.QueryRowContext(ctx,
+		"SELECT v.archived FROM jobs j JOIN vehicles v ON v.id = j.vehicle_id WHERE j.id = ?", number).Scan(&archived)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if archived {
+		return ErrArchivedJob
+	}
+	return nil
+}
+
+// checkVehicleTakesJobs returns ErrNoVehicle unless there is a vehicle with
+// the given ID, and ErrArchivedVehicle when it is archived.
+func checkVehicleTakesJobs(ctx context.Context, tx *sql.Tx, vehicleID int64) error {
 	var found int
-	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM vehicles WHERE id = ?", vehicleID).Scan(&found); err != nil {
+	var archived bool
+	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*), COALESCE(MAX(archived), 0) FROM vehicles WHERE id = ?", vehicleID).Scan(&found, &archived); err != nil {
 		return err
 	}
 	if found == 0 {
 		return ErrNoVehicle
+	}
+	if archived {
+		return ErrArchivedVehicle
 	}
 	return nil
 }
@@ -480,7 +512,7 @@ func (r *Records) Job(ctx context.Context, number int64) (VehicleJob, error) {
 func (r *Records) readJobs(ctx context.Context, where string, args ...any) ([]VehicleJob, error) {
 	rows, err := r.db.QueryContext(ctx,
 		`SELECT j.id, j.date, j.odometer, j.spent_cents, j.charged_cents, j.note,
-			v.id, COALESCE(CAST(v.year AS TEXT), ''), v.make, v.model, v.customer, v.plate, v.vin, s.name
+			v.id, COALESCE(CAST(v.year AS TEXT), ''), v.make, v.model, v.customer, v.plate, v.vin, v.archived, s.name
 		FROM jobs j JOIN vehicles v ON v.id = j.vehicle_id
 		JOIN job_services js ON js.job_id = j.id JOIN services s ON s.id = js.service_id
 		`+where+`
@@ -496,9 +528,11 @@ func (r *Records) readJobs(ctx context.Context, where string, args ...any) ([]Ve
 		var odometer sql.NullInt64
 		v := &j.Vehicle
 		if err := rows.Scan(&j.Number, &date, &odometer, &j.Spent, &j.Charged, &j.Note,
-			&v.ID, &v.Year, &v.Make, &v.Model, &v.Customer, &v.Plate, &v.VIN, &service); err != nil {
+			&v.ID, &v.Year, &v.Make, &v.Model, &v.Customer, &v.Plate, &v.VIN, &v.Archived, &service); err != nil {
 			return nil, err
 		}
+		// The vehicle has at least this job.
+		v.HasJobs = true
 		// A job has a row for each of its services, one after another.
 		if n := len(jobs); n > 0 && jobs[n-1].Number == j.Number {
 			jobs[n-1].Services = append(jobs[n-1].Services, service)
