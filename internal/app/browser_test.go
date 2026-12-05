@@ -428,7 +428,7 @@ func allJobsInChrome(t *testing.T, ctx context.Context, appURL string) {
 		t.Errorf("back on All jobs the cursor is in %q, want the services box", got)
 	}
 	if got := form(); got != "2026-11-19 | Battery | 150 | 180" {
-		t.Errorf("back on All jobs the form reads %q, want the job he was typing", got)
+		t.Fatalf("back on All jobs the form reads %q, want the job he was typing", got)
 	}
 	do(chromedp.Evaluate[chromedp.Void](`document.body.dataset.before = "save"`),
 		chromedp.Click(chromedp.CSS(`#job-form button[type="submit"]`)),

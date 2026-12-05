@@ -202,7 +202,7 @@ func TestDeleteAsksFirstThenRemovesTheJobAndItsNumberIsNeverUsedAgain(t *testing
 	p := logJob(t, b, accordPage, job{date: "2026-11-18", services: []string{"Oil change"}, odometer: "84250", spent: "41.37", charged: "95"})
 
 	ask := openJobLink(t, b, p, 1002, "Delete")
-	ask.Shows(t, "Delete job 1002, Oil change on Nov 18, 2026? You can't undo this.", "Cancel", "Delete job")
+	ask.Shows(t, "Delete job 1002 from Nov 18, 2026: Oil change? You can't undo this.", "Cancel", "Delete job")
 	if !strings.Contains(ask.Body, `href="`+accordPage+`">Cancel</a>`) {
 		t.Errorf("Cancel does not lead back to the vehicle")
 	}
@@ -234,7 +234,7 @@ func TestDeletingOnAllJobsUpdatesItsTotals(t *testing.T) {
 	logJob(t, b, f150Page, job{date: "2026-11-03", services: []string{"Wiper blades"}, spent: "18.40", charged: "35"})
 
 	ask := openJobLink(t, b, b.Get("/vehicles"), 1001, "Delete")
-	ask.Shows(t, "Delete job 1001 on the 2014 Honda Accord, Oil change on Nov 18, 2026? You can't undo this.")
+	ask.Shows(t, "Delete job 1001 from Nov 18, 2026 on the 2014 Honda Accord: Oil change? You can't undo this.")
 	if !strings.Contains(ask.Body, `href="/vehicles">Cancel</a>`) {
 		t.Errorf("Cancel does not lead back to All jobs")
 	}

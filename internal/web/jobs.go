@@ -368,9 +368,9 @@ func (s *Server) deleteJobPage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	ask := fmt.Sprintf("Delete job %d, %s on %s?", j.Number, j.Work(), j.Date.Format("Jan 2, 2006"))
+	ask := fmt.Sprintf("Delete job %d from %s: %s?", j.Number, j.Date.Format("Jan 2, 2006"), j.Work())
 	if r.PathValue("id") == "" {
-		ask = fmt.Sprintf("Delete job %d on the %s, %s on %s?", j.Number, j.Vehicle.Name(), j.Work(), j.Date.Format("Jan 2, 2006"))
+		ask = fmt.Sprintf("Delete job %d from %s on the %s: %s?", j.Number, j.Date.Format("Jan 2, 2006"), j.Vehicle.Name(), j.Work())
 	}
 	form := &jobForm{Action: path + "/delete", Number: j.Number, Cancel: back, Ask: ask}
 	s.renderJobPage(w, r, http.StatusOK, j, form)
