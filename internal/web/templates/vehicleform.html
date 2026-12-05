@@ -1,0 +1,29 @@
+{{/* The form to add or edit a vehicle. */}}
+{{define "pane"}}{{with .Form}}
+    <form class="vform" method="post" action="{{.Action}}">
+      <h2>{{.Title}}</h2>
+      {{with .Message}}<p class="msg" role="alert">{{.}}</p>{{end}}
+      {{- if .ForAllJobs}}
+      <input type="hidden" name="for" value="all-jobs">
+      {{- end}}
+      <div class="f3">
+        <label>Year <input name="year" inputmode="numeric" maxlength="4" value="{{.Vehicle.Year}}"></label>
+        <label>Make <input name="make" value="{{.Vehicle.Make}}" required autofocus></label>
+        <label>Model <input name="model" value="{{.Vehicle.Model}}" required></label>
+      </div>
+      <label>Customer <input name="customer" list="customers" value="{{.Vehicle.Customer}}" placeholder="Whose is it?" autocomplete="off" required></label>
+      <datalist id="customers">
+        {{- range .Customers}}
+        <option value="{{.}}">
+        {{- end}}
+      </datalist>
+      <div class="f2">
+        <label>Plate (optional) <input name="plate" value="{{.Vehicle.Plate}}"></label>
+        <label>VIN (optional) <input name="vin" value="{{.Vehicle.VIN}}"></label>
+      </div>
+      <div class="row">
+        <a class="btn" href="{{.Cancel}}">Cancel</a>
+        <button class="btn pri" type="submit">Save vehicle</button>
+      </div>
+    </form>
+{{- end}}{{end}}

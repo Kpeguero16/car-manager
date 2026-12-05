@@ -1,0 +1,32 @@
+{{/* "All jobs": the job form or what stands in for it, then every job on
+     every vehicle by month, newest first, with a filter above and the totals
+     below. The filter runs in alljobs.js over the rows here, and redoes each
+     month's totals and the totals below. */}}
+{{define "pane"}}
+    {{- if .Customers}}
+    {{- template "jobentry" .Entry}}
+    {{- with .Jobs}}
+    {{- if .Count}}
+    <div class="lbar"><input type="search" id="filter" placeholder="Filter by vehicle, customer, service or note" aria-label="Filter jobs" autocomplete="off"></div>
+    <table class="jobs all" id="all-jobs">
+      <thead><tr><th>Date</th><th>Vehicle</th><th>Work done</th><th class="r">Spent</th><th class="r">Charged</th><th class="r">Profit</th><th class="acts"></th></tr></thead>
+      {{- range .Months}}
+      <tbody>
+        <tr class="mrow"><td colspan="3">{{.Start.Format "January 2006"}} · <span data-count>{{len .Jobs}} job{{if ne (len .Jobs) 1}}s{{end}}</span></td><td class="r num" data-total="spent">{{.Spent}}</td><td class="r num" data-total="charged">{{.Charged}}</td><td class="r num" data-total="profit">{{.Profit.Signed}}</td><td class="acts"></td></tr>
+        {{- range .Jobs}}
+        <tr{{if eq .Number $.SavedNumber}} class="new"{{end}} data-find="{{.Vehicle.Name}} {{.Vehicle.Customer}} {{.Work}} {{.Note}}" data-spent="{{.Spent.Plain}}" data-charged="{{.Charged.Plain}}"><td class="nowrap">{{.Date.Format "Jan 2"}}</td><td><a href="/vehicles/{{.Vehicle.ID}}"><b>{{.Vehicle.Name}}</b></a> <span class="dim">· {{.Vehicle.Customer}}</span></td><td>{{.Work}}{{with .Note}}<div class="dim sm">{{.}}</div>{{end}}</td><td class="r num">{{.Spent}}</td><td class="r num">{{.Charged}}</td><td class="r num"><b>{{.Profit.Signed}}</b></td>{{if .Vehicle.Archived}}<td class="acts"></td>{{else}}{{template "jobacts" (printf "/jobs/%d" .Number)}}{{end}}</tr>
+        {{- end}}
+      </tbody>
+      {{- end}}
+    </table>
+    <p class="empty dim" id="filter-none" hidden>Nothing matches.</p>
+    <p class="foot num" id="all-totals"><span class="dim grow" data-count>All jobs · {{.Count}}</span><span><span class="dim">Spent</span> <span data-total="spent">{{.Spent}}</span></span><span><span class="dim">Charged</span> <span data-total="charged">{{.Charged}}</span></span><span><span class="dim">Profit</span> <span data-total="profit">{{.Profit.Signed}}</span></span></p>
+    <script src="/static/alljobs.js" defer></script>
+    {{- else}}
+    <p class="empty dim">No jobs yet. Log the first one above.</p>
+    {{- end}}
+    {{- end}}
+    {{- else}}
+    <p class="empty dim">No vehicles yet. Add one with "+ New vehicle".</p>
+    {{- end}}
+{{- end}}

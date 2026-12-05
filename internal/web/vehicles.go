@@ -3,15 +3,38 @@ package web
 import (
 	"errors"
 	"fmt"
+	"html/template"
 	"net/http"
 	"strconv"
 
 	"garage/internal/records"
 )
 
-// vehicleRoutes serves the "Vehicles & jobs" tab: the vehicle list on the
-// left, and on the right the picked vehicle or the form to add or edit one.
-func (s *Server) vehicleRoutes() {
+// vehicleScreens are the four screens of the "Vehicles & jobs" tab. Each has
+// its own page struct and its own template file, which fills the pane beside
+// the vehicle list. The two job screens share the blocks in jobform.html.
+var vehicleScreens = map[string][]string{
+	"vehicleform":   nil,
+	"vehicledelete": nil,
+	"vehiclejobs":   {"jobform"},
+	"alljobs":       {"jobform"},
+}
+
+// addVehicles parses the screens of the "Vehicles & jobs" tab and adds its
+// routes: the vehicle list on the left, and on the right the picked vehicle
+// or the form to add or edit one.
+func (s *Server) addVehicles() error {
+	for name, shared := range vehicleScreens {
+		files := []string{"templates/layout.html", "templates/shell.html", "templates/vehiclelist.html"}
+		for _, f := range append(shared, name) {
+			files = append(files, "templates/"+f+".html")
+		}
+		t, err := template.ParseFS(templateFiles, files...)
+		if err != nil {
+			return err
+		}
+		s.pages[name] = t
+	}
 	s.mux.Handle("GET /vehicles", s.signedIn(http.HandlerFunc(s.jobsPage)))
 	s.mux.Handle("GET /vehicles/new", s.signedIn(http.HandlerFunc(s.newVehiclePage)))
 	s.mux.Handle("POST /vehicles", s.signedIn(http.HandlerFunc(s.addVehicle)))
@@ -24,41 +47,58 @@ func (s *Server) vehicleRoutes() {
 	s.mux.Handle("POST /vehicles/{id}/delete", s.signedIn(http.HandlerFunc(s.deleteVehicle)))
 	s.mux.Handle("POST /vehicles/{id}/jobs", s.signedIn(http.HandlerFunc(s.addJob)))
 	s.mux.Handle("POST /jobs", s.signedIn(http.HandlerFunc(s.addJob)))
+	return nil
 }
 
-type vehiclesPage struct {
-	shellPage
+// vehiclesTab is the shell around every screen of the tab.
+var vehiclesTab = shellPage{Tab: Tabs[0], Tabs: Tabs}
+
+// vehicleList is the vehicle list on the left of every screen of the tab.
+type vehicleList struct {
 	// Customers are every vehicle by customer, archived ones included.
-	// Pickable leaves archived vehicles out, for the vehicle picker.
 	Customers []records.Customer
-	Pickable  []records.Customer
+	// JobCount is the number of jobs on every vehicle.
+	JobCount int
 	// AnyArchived is true when some vehicle is archived, so the list offers
 	// the "show archived" switch. ShowArchived turns the switch on, which
 	// happens when the picked vehicle is archived.
 	AnyArchived  bool
 	ShowArchived bool
-	// Picked is the vehicle open on the right. Its ID is 0 when none is.
-	Picked records.Vehicle
-	// Form is the form to add or edit a vehicle, when one is open.
+	// AllOn is true when the "All jobs" row is on. Otherwise On is the ID
+	// of the vehicle whose row is on, or 0 when no row is.
+	AllOn bool
+	On    int64
+}
+
+// vehicleList loads the vehicle list with picked's row on, or with the "All
+// jobs" row on when allJobs is true. A picked vehicle with ID 0 turns no
+// vehicle's row on. It answers with an error page and returns false when
+// the list can't be read.
+func (s *Server) vehicleList(w http.ResponseWriter, r *http.Request, picked records.Vehicle, allJobs bool) (vehicleList, bool) {
+	customers, err := s.records.Customers(r.Context())
+	if err != nil {
+		s.fail(w, r, err)
+		return vehicleList{}, false
+	}
+	count, err := s.records.CountJobs(r.Context())
+	if err != nil {
+		s.fail(w, r, err)
+		return vehicleList{}, false
+	}
+	list := vehicleList{Customers: customers, JobCount: count, ShowArchived: picked.Archived, AllOn: allJobs, On: picked.ID}
+	for _, c := range customers {
+		for _, v := range c.Vehicles {
+			list.AnyArchived = list.AnyArchived || v.Archived
+		}
+	}
+	return list, true
+}
+
+// vehicleFormPage is the screen with the form to add or edit a vehicle.
+type vehicleFormPage struct {
+	shellPage
+	vehicleList
 	Form *vehicleForm
-	// Delete asks whether to delete the picked vehicle, when it is open.
-	Delete *deleteForm
-
-	// The rest is for the picked vehicle when no vehicle form is open: its
-	// jobs, the job form and the price list the form picks from.
-	Jobs      records.JobList
-	JobForm   *jobForm
-	PriceList []records.Service
-	// Saved is the message about a job just saved, and SavedNumber is its
-	// number, or 0.
-	Saved       string
-	SavedNumber int64
-
-	// AllOpen is true on "All jobs", which lists AllJobs under the job
-	// form. JobCount is the number of jobs on every vehicle.
-	AllOpen  bool
-	AllJobs  records.EveryJob
-	JobCount int
 }
 
 type vehicleForm struct {
@@ -71,38 +111,22 @@ type vehicleForm struct {
 	// on "All jobs". Saving then goes back there with the new vehicle
 	// picked.
 	ForAllJobs bool
+	// Customers are the names the customer field suggests: every customer
+	// so far.
+	Customers []string
 }
 
-// renderVehicles shows the tab with the vehicle list filled in.
-func (s *Server) renderVehicles(w http.ResponseWriter, r *http.Request, status int, page vehiclesPage) {
-	customers, err := s.records.Customers(r.Context())
-	if err != nil {
-		s.fail(w, r, err)
+// renderVehicleForm shows form beside the vehicle list. picked is the
+// vehicle being edited, or the zero vehicle for a new one.
+func (s *Server) renderVehicleForm(w http.ResponseWriter, r *http.Request, status int, picked records.Vehicle, form *vehicleForm) {
+	list, ok := s.vehicleList(w, r, picked, false)
+	if !ok {
 		return
 	}
-	count, err := s.records.CountJobs(r.Context())
-	if err != nil {
-		s.fail(w, r, err)
-		return
+	for _, c := range list.Customers {
+		form.Customers = append(form.Customers, c.Name)
 	}
-	page.shellPage = shellPage{Tab: Tabs[0], Tabs: Tabs}
-	page.Customers = customers
-	for _, c := range customers {
-		pickable := records.Customer{Name: c.Name}
-		for _, v := range c.Vehicles {
-			if v.Archived {
-				page.AnyArchived = true
-			} else {
-				pickable.Vehicles = append(pickable.Vehicles, v)
-			}
-		}
-		if pickable.Vehicles != nil {
-			page.Pickable = append(page.Pickable, pickable)
-		}
-	}
-	page.ShowArchived = page.Picked.Archived
-	page.JobCount = count
-	s.render(w, r, status, "vehicles", page)
+	s.render(w, r, status, "vehicleform", vehicleFormPage{shellPage: vehiclesTab, vehicleList: list, Form: form})
 }
 
 // vehiclePath is the address of a vehicle's page.
@@ -117,7 +141,7 @@ func newVehicleForm(forAll bool) *vehicleForm {
 }
 
 func (s *Server) newVehiclePage(w http.ResponseWriter, r *http.Request) {
-	s.renderVehicles(w, r, http.StatusOK, vehiclesPage{Form: newVehicleForm(r.URL.Query().Get("for") == forAllJobs)})
+	s.renderVehicleForm(w, r, http.StatusOK, records.Vehicle{}, newVehicleForm(r.URL.Query().Get("for") == forAllJobs))
 }
 
 // vehicleFromForm reads the vehicle form's fields as typed.
@@ -140,7 +164,7 @@ func (s *Server) addVehicle(w http.ResponseWriter, r *http.Request) {
 	case errors.As(err, &problem):
 		form := newVehicleForm(r.PostFormValue("for") == forAllJobs)
 		form.Message, form.Vehicle = problem.Message, v
-		s.renderVehicles(w, r, http.StatusUnprocessableEntity, vehiclesPage{Form: form})
+		s.renderVehicleForm(w, r, http.StatusUnprocessableEntity, records.Vehicle{}, form)
 		return
 	case err != nil:
 		s.fail(w, r, err)
@@ -184,7 +208,7 @@ func editVehicleForm(v records.Vehicle) *vehicleForm {
 
 func (s *Server) editVehiclePage(w http.ResponseWriter, r *http.Request) {
 	if v, ok := s.pickedVehicle(w, r); ok {
-		s.renderVehicles(w, r, http.StatusOK, vehiclesPage{Picked: v, Form: editVehicleForm(v)})
+		s.renderVehicleForm(w, r, http.StatusOK, v, editVehicleForm(v))
 	}
 }
 
@@ -201,7 +225,7 @@ func (s *Server) editVehicle(w http.ResponseWriter, r *http.Request) {
 	case errors.As(err, &problem):
 		form := editVehicleForm(v)
 		form.Message = problem.Message
-		s.renderVehicles(w, r, http.StatusUnprocessableEntity, vehiclesPage{Picked: saved, Form: form})
+		s.renderVehicleForm(w, r, http.StatusUnprocessableEntity, saved, form)
 		return
 	case errors.Is(err, records.ErrNoVehicle):
 		http.NotFound(w, r)
@@ -244,10 +268,22 @@ func (s *Server) bringBackVehicle(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, vehiclePath(v.ID), http.StatusSeeOther)
 }
 
-// deleteForm asks whether to delete the picked vehicle. Message says why the
-// vehicle can't be deleted, when it can't.
-type deleteForm struct {
+// vehicleDeletePage is the screen that asks whether to delete Vehicle.
+// Message says why the vehicle can't be deleted, when it can't.
+type vehicleDeletePage struct {
+	shellPage
+	vehicleList
+	Vehicle records.Vehicle
 	Message string
+}
+
+// renderVehicleDelete shows the question about v beside the vehicle list.
+func (s *Server) renderVehicleDelete(w http.ResponseWriter, r *http.Request, status int, v records.Vehicle, message string) {
+	list, ok := s.vehicleList(w, r, v, false)
+	if !ok {
+		return
+	}
+	s.render(w, r, status, "vehicledelete", vehicleDeletePage{shellPage: vehiclesTab, vehicleList: list, Vehicle: v, Message: message})
 }
 
 // deleteVehiclePage asks before deleting the vehicle, since a delete can't be
@@ -257,11 +293,11 @@ func (s *Server) deleteVehiclePage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	form := &deleteForm{}
+	var message string
 	if v.HasJobs {
-		form.Message = records.ErrVehicleHasJobs.Message
+		message = records.ErrVehicleHasJobs.Message
 	}
-	s.renderVehicles(w, r, http.StatusOK, vehiclesPage{Picked: v, Delete: form})
+	s.renderVehicleDelete(w, r, http.StatusOK, v, message)
 }
 
 func (s *Server) deleteVehicle(w http.ResponseWriter, r *http.Request) {
@@ -273,8 +309,7 @@ func (s *Server) deleteVehicle(w http.ResponseWriter, r *http.Request) {
 	var problem *records.Problem
 	switch {
 	case errors.As(err, &problem):
-		v.HasJobs = true
-		s.renderVehicles(w, r, http.StatusUnprocessableEntity, vehiclesPage{Picked: v, Delete: &deleteForm{Message: problem.Message}})
+		s.renderVehicleDelete(w, r, http.StatusUnprocessableEntity, v, problem.Message)
 		return
 	case errors.Is(err, records.ErrNoVehicle):
 		http.NotFound(w, r)

@@ -139,42 +139,71 @@ func (sc jobScope) refuse(form *jobForm, err error) bool {
 	return true
 }
 
-// fill loads the scope's jobs into page, under its job form. saved is the
-// number of a job just saved, or 0, and the page says so when it lists it.
-func (sc jobScope) fill(ctx context.Context, recs *records.Records, page *vehiclesPage, saved int64) error {
+// entry is form as the scope's page shows it. An archived vehicle's page
+// shows the archived notice in its place, with the form's message.
+func (sc jobScope) entry(form *jobForm) jobEntry {
+	if sc.vehicle.Archived {
+		return sc.notice(form.Message)
+	}
+	return formEntry(form)
+}
+
+// notice is the archived notice on the scope's page. message is why
+// something he sent was refused, or "". The notice has a Cancel that leads
+// back to the scope's page, except on the archived vehicle's own page, which
+// has nothing to go back to.
+func (sc jobScope) notice(message string) jobEntry {
+	n := &archivedNotice{Message: message}
+	if !sc.vehicle.Archived {
+		n.Cancel = sc.back()
+	}
+	return noticeEntry(n)
+}
+
+// page loads the scope's page, with its jobs under entry, and returns the
+// name of its template and its page struct. saved is the number of a job
+// just saved, or 0, and the page says so when it lists it.
+func (sc jobScope) page(ctx context.Context, recs *records.Records, list vehicleList, entry jobEntry, saved int64) (string, any, error) {
 	if sc.everyVehicle() {
 		all, err := recs.AllJobs(ctx)
 		if err != nil {
-			return err
+			return "", nil, err
 		}
-		page.AllOpen, page.AllJobs = true, all
+		page := allJobsPage{shellPage: vehiclesTab, vehicleList: list, Jobs: all, Entry: entry}
 		for _, m := range all.Months {
 			for _, j := range m.Jobs {
 				if j.Number == saved {
-					sc.say(page, j)
+					page.SavedNumber = saved
+					sc.say(entry.Form, j)
 				}
 			}
 		}
-		return nil
+		return "alljobs", page, nil
 	}
 	jobs, err := recs.JobsOf(ctx, sc.vehicle.ID)
 	if err != nil {
-		return err
+		return "", nil, err
 	}
-	page.Picked, page.Jobs = sc.vehicle, jobs
+	page := vehicleJobsPage{shellPage: vehiclesTab, vehicleList: list, Vehicle: sc.vehicle, Jobs: jobs, Entry: entry}
 	for _, j := range jobs.Jobs {
 		if j.Number == saved {
-			sc.say(page, records.VehicleJob{Job: j, Vehicle: sc.vehicle})
+			page.SavedNumber = saved
+			sc.say(entry.Form, records.VehicleJob{Job: j, Vehicle: sc.vehicle})
 		}
 	}
-	if page.Saved != "" || page.JobForm.Message != "" {
-		page.JobForm.Focus = "service"
+	if form := entry.Form; form != nil {
+		form.Odometer = jobs.Odometer
+		if form.Saved != "" || form.Message != "" {
+			form.Focus = "service"
+		}
 	}
-	return nil
+	return "vehiclejobs", page, nil
 }
 
-// say puts on page that job j was just saved.
-func (sc jobScope) say(page *vehiclesPage, j records.VehicleJob) {
-	page.SavedNumber = j.Number
-	page.Saved = fmt.Sprintf("Saved job %d%s: %s.", j.Number, sc.onVehicle(j.Vehicle), j.Work())
+// say puts on form that job j was just saved. form is nil when the page
+// shows something else in the form's place, which says nothing.
+func (sc jobScope) say(form *jobForm, j records.VehicleJob) {
+	if form != nil {
+		form.Saved = fmt.Sprintf("Saved job %d%s: %s.", j.Number, sc.onVehicle(j.Vehicle), j.Work())
+	}
 }

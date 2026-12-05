@@ -11,15 +11,19 @@ import (
 	"garage/internal/records"
 )
 
-// jobForm is the form for logging a job, above the picked vehicle's jobs.
+// jobForm is the form to log a new job or edit one, above a job screen's
+// jobs.
 type jobForm struct {
 	Action  string
 	Message string
 	Job     records.TypedJob
 	// Picker is true for the form on "All jobs", which has a vehicle
-	// picker. Vehicle is the picked vehicle's ID, or 0 for none.
-	Picker  bool
-	Vehicle int64
+	// picker. Vehicle is the picked vehicle's ID, or 0 for none. Pickable
+	// is the vehicles the picker offers by customer, which leaves archived
+	// vehicles out.
+	Picker   bool
+	Vehicle  int64
+	Pickable []records.Customer
 	// Focus names the field the page puts the cursor in: "vehicle",
 	// "service" or none.
 	Focus string
@@ -27,20 +31,74 @@ type jobForm struct {
 	// that amount, so the browser stops filling it in from the services.
 	SpentTyped   bool
 	ChargedTyped bool
-	// Removed is the services taken off the price list. They are not
-	// suggested, and typing one still fills in its amounts.
-	Removed []records.Service
+	// PriceList is the services the form suggests. Removed is the services
+	// taken off the price list. They are not suggested, and typing one
+	// still fills in its amounts.
+	PriceList []records.Service
+	Removed   []records.Service
+	// Odometer is the vehicle's latest reading, which the odometer field
+	// shows as a hint. It is blank on "All jobs".
+	Odometer records.Odometer
+	// Saved is the message about a job just saved or deleted, or "".
+	Saved string
 
 	// Number is the job being edited, or 0 for a new job. Cancel is where
 	// the form's Cancel leads when editing.
 	Number int64
 	Cancel string
-	// Ask is set when the form asks to confirm deleting job Number instead
-	// of showing its fields. It names the job.
-	Ask string
-	// Closed is set when the job's vehicle is archived. The form then shows
-	// only Message and Cancel.
-	Closed bool
+}
+
+// jobQuestion asks whether to delete a job, in place of the job form. Ask
+// names the job, Action is where "Delete job" posts and Cancel is where
+// Cancel leads.
+type jobQuestion struct {
+	Ask    string
+	Action string
+	Cancel string
+}
+
+// archivedNotice says, in place of the job form, that the vehicle is
+// archived. Message is why something he sent was refused, or "" when he
+// sent nothing. Cancel is where Cancel leads, or "" for no Cancel.
+type archivedNotice struct {
+	Message string
+	Cancel  string
+}
+
+// jobEntry is what a job screen shows above its jobs: the job form, the
+// question before deleting a job, or the archived notice. Exactly one is
+// set, so build it with formEntry, questionEntry or noticeEntry.
+type jobEntry struct {
+	Form     *jobForm
+	Question *jobQuestion
+	Notice   *archivedNotice
+}
+
+func formEntry(f *jobForm) jobEntry          { return jobEntry{Form: f} }
+func questionEntry(q *jobQuestion) jobEntry  { return jobEntry{Question: q} }
+func noticeEntry(n *archivedNotice) jobEntry { return jobEntry{Notice: n} }
+
+// vehicleJobsPage is one vehicle's page: Entry above the vehicle's jobs.
+type vehicleJobsPage struct {
+	shellPage
+	vehicleList
+	Vehicle records.Vehicle
+	Jobs    records.JobList
+	Entry   jobEntry
+	// SavedNumber is the number of a job just saved, whose row the page
+	// highlights, or 0.
+	SavedNumber int64
+}
+
+// allJobsPage is "All jobs": Entry above every job on every vehicle.
+type allJobsPage struct {
+	shellPage
+	vehicleList
+	Jobs  records.EveryJob
+	Entry jobEntry
+	// SavedNumber is the number of a job just saved, whose row the page
+	// highlights, or 0.
+	SavedNumber int64
 }
 
 // jobFormFrom reads the job form as the mechanic sent it to action. The
@@ -73,23 +131,49 @@ func (s *Server) jobsPage(w http.ResponseWriter, r *http.Request) {
 	form := sc.newForm(q)
 	form.Job.Date = s.startDate(r)
 	saved, _ := strconv.ParseInt(q.Get("saved"), 10, 64)
-	s.renderJobs(w, r, http.StatusOK, sc, form, saved)
+	s.renderJobs(w, r, http.StatusOK, sc, sc.entry(form), saved)
 }
 
-// renderJobs shows the scope's page, with its jobs under the job form. saved
-// is the number of a job just saved, or 0.
-func (s *Server) renderJobs(w http.ResponseWriter, r *http.Request, status int, sc jobScope, form *jobForm, saved int64) {
-	form.Picker = sc.picker()
-	page := vehiclesPage{JobForm: form, Saved: deletedMessage(r)}
-	if err := sc.fill(r.Context(), s.records, &page, saved); err != nil {
+// renderJobs shows the scope's page, with its jobs under entry. saved is the
+// number of a job just saved, or 0.
+func (s *Server) renderJobs(w http.ResponseWriter, r *http.Request, status int, sc jobScope, entry jobEntry, saved int64) {
+	list, ok := s.vehicleList(w, r, sc.vehicle, sc.everyVehicle())
+	if !ok {
+		return
+	}
+	if form := entry.Form; form != nil {
+		form.Saved = deletedMessage(r)
+		if form.Picker = sc.picker(); form.Picker {
+			form.Pickable = pickable(list.Customers)
+		}
+		if !s.jobFormServices(w, r, form) {
+			return
+		}
+	}
+	name, page, err := sc.page(r.Context(), s.records, list, entry, saved)
+	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	var ok bool
-	if page.PriceList, ok = s.jobFormServices(w, r, form); !ok {
-		return
+	s.render(w, r, status, name, page)
+}
+
+// pickable is the vehicles the picker offers, by customer. It leaves out
+// archived vehicles, and a customer with no other vehicle.
+func pickable(customers []records.Customer) []records.Customer {
+	var offered []records.Customer
+	for _, c := range customers {
+		takes := records.Customer{Name: c.Name}
+		for _, v := range c.Vehicles {
+			if !v.Archived {
+				takes.Vehicles = append(takes.Vehicles, v)
+			}
+		}
+		if takes.Vehicles != nil {
+			offered = append(offered, takes)
+		}
 	}
-	s.renderVehicles(w, r, status, page)
+	return offered
 }
 
 // addJob saves a job from the scope's form: on the vehicle whose page it is,
@@ -110,7 +194,7 @@ func (s *Server) addJob(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case sc.refuse(form, err):
-		s.renderJobs(w, r, http.StatusUnprocessableEntity, sc, form, 0)
+		s.renderJobs(w, r, http.StatusUnprocessableEntity, sc, sc.entry(form), 0)
 		return
 	case errors.Is(err, records.ErrNoVehicle):
 		http.NotFound(w, r)
@@ -123,20 +207,20 @@ func (s *Server) addJob(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, sc.back()+"?saved="+strconv.FormatInt(number, 10), http.StatusSeeOther)
 }
 
-// jobFormServices returns the price list the job form suggests, and puts
-// the removed services in form. It answers with an error page and returns
-// false when they can't be read.
-func (s *Server) jobFormServices(w http.ResponseWriter, r *http.Request, form *jobForm) ([]records.Service, bool) {
-	services, err := s.records.Services(r.Context())
-	if err != nil {
+// jobFormServices puts in form the price list it suggests and the removed
+// services. It answers with an error page and returns false when they can't
+// be read.
+func (s *Server) jobFormServices(w http.ResponseWriter, r *http.Request, form *jobForm) bool {
+	var err error
+	if form.PriceList, err = s.records.Services(r.Context()); err != nil {
 		s.fail(w, r, err)
-		return nil, false
+		return false
 	}
 	if form.Removed, err = s.records.RemovedServices(r.Context()); err != nil {
 		s.fail(w, r, err)
-		return nil, false
+		return false
 	}
-	return services, true
+	return true
 }
 
 // dateCookie holds the date of the last job this browser saved and the day
@@ -221,10 +305,15 @@ func (s *Server) pickedJob(w http.ResponseWriter, r *http.Request) (openJob, boo
 	return openJob{VehicleJob: j, scope: sc}, true
 }
 
-// render shows the page the job was opened from, with form above its jobs.
-func (j openJob) render(s *Server, w http.ResponseWriter, r *http.Request, status int, form *jobForm) {
+// render shows the page the job was opened from, with entry above its jobs.
+func (j openJob) render(s *Server, w http.ResponseWriter, r *http.Request, status int, entry jobEntry) {
+	s.renderJobs(w, r, status, j.scope, entry, 0)
+}
+
+// editing is form as the entry that edits the job.
+func (j openJob) editing(form *jobForm) jobEntry {
 	form.Number, form.Cancel = j.Number, j.scope.back()
-	s.renderJobs(w, r, status, j.scope, form, 0)
+	return j.scope.entry(form)
 }
 
 // editJobPage opens the job in the job form, with its saved amounts counted
@@ -239,7 +328,7 @@ func (s *Server) editJobPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	form := &jobForm{Action: j.path(), Job: j.Typed(), Vehicle: j.Vehicle.ID, SpentTyped: true, ChargedTyped: true, Focus: "service"}
-	j.render(s, w, r, http.StatusOK, form)
+	j.render(s, w, r, http.StatusOK, j.editing(form))
 }
 
 // editJob saves the edited job. On "All jobs" the picker can move it to
@@ -267,7 +356,7 @@ func (s *Server) editJob(w http.ResponseWriter, r *http.Request) {
 		j.closed(s, w, r, http.StatusUnprocessableEntity)
 		return
 	case j.scope.refuse(form, err):
-		j.render(s, w, r, http.StatusUnprocessableEntity, form)
+		j.render(s, w, r, http.StatusUnprocessableEntity, j.editing(form))
 		return
 	case errors.Is(err, records.ErrNoJob), errors.Is(err, records.ErrNoVehicle):
 		http.NotFound(w, r)
@@ -290,14 +379,14 @@ func (s *Server) deleteJobPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ask := fmt.Sprintf("Delete job %d from %s%s: %s?", j.Number, j.Date.Format("Jan 2, 2006"), j.scope.onVehicle(j.Vehicle), j.Work())
-	j.render(s, w, r, http.StatusOK, &jobForm{Action: j.path() + "/delete", Ask: ask})
+	j.render(s, w, r, http.StatusOK, questionEntry(&jobQuestion{Ask: ask, Action: j.path() + "/delete", Cancel: j.scope.back()}))
 }
 
 // closed shows that the job can't change because its vehicle is archived.
 // Its rows have no "Edit" or "Delete", so only a page opened before the
 // archive leads here.
 func (j openJob) closed(s *Server, w http.ResponseWriter, r *http.Request, status int) {
-	j.render(s, w, r, status, &jobForm{Closed: true, Message: records.ErrArchivedJob.Message})
+	j.render(s, w, r, status, j.scope.notice(records.ErrArchivedJob.Message))
 }
 
 func (s *Server) deleteJob(w http.ResponseWriter, r *http.Request) {

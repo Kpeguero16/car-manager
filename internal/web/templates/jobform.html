@@ -1,0 +1,108 @@
+{{/* The blocks the two job screens share: one vehicle's page and "All
+     jobs". */}}
+
+{{/* What a job screen shows above its jobs. The dot is a jobEntry, which
+     holds exactly one of the three. */}}
+{{define "jobentry"}}
+    {{- with .Form}}{{template "jobform" .}}{{end}}
+    {{- with .Question}}{{template "jobquestion" .}}{{end}}
+    {{- with .Notice}}{{template "archivednotice" .}}{{end}}
+{{- end}}
+
+{{/* The form to log a new job or edit one. On "All jobs" it has a vehicle
+     picker, with the vehicles grouped by customer. */}}
+{{define "jobform"}}
+    <form class="entry{{if .Number}} edit{{end}}" id="job-form" method="post" action="{{.Action}}">
+      {{with .Saved}}<p class="ok" role="status">{{.}}</p>{{end}}
+      {{with .Number}}<h3 class="ehead">Edit job {{.}}</h3>{{end}}
+      {{with .Message}}<p class="msg" role="alert">{{.}}</p>{{end}}
+      <div class="e1{{if .Picker}} pick{{end}}">
+        <label>Date <input type="date" name="date" value="{{.Job.Date}}" required></label>
+        {{- if .Picker}}
+        <label>Vehicle <select name="vehicle" id="vehicle"{{if eq .Focus "vehicle"}} autofocus{{end}}>
+          <option value="">Choose…</option>
+          {{- range .Pickable}}
+          <optgroup label="{{.Name}}">
+            {{- range .Vehicles}}
+            <option value="{{.ID}}"{{if eq .ID $.Vehicle}} selected{{end}}>{{.Name}}</option>
+            {{- end}}
+          </optgroup>
+          {{- end}}
+          {{- if not .Number}}
+          <option value="new">+ New vehicle…</option>
+          {{- end}}
+        </select></label>
+        {{- end}}
+        <div class="fld">
+          <span id="services-label">What did you do?</span>
+          <div class="tok" id="picked">
+            {{- range .Job.Services}}
+            <span class="chip"><input type="hidden" name="service" value="{{.}}">{{.}}<button type="button" aria-label="Remove {{.}}">×</button></span>
+            {{- end}}
+            <input id="service" list="services" aria-labelledby="services-label" autocomplete="off"
+              placeholder="{{if .Job.Services}}Add another…{{else if .PriceList}}Type a service, like oil{{else}}Type your first service, then Enter{{end}}"
+              {{- if eq .Focus "service"}} autofocus{{end}}>
+          </div>
+          <datalist id="services">
+            {{- range .PriceList}}
+            <option value="{{.Name}}" data-spent="{{.Parts.Plain}}" data-charged="{{.Charges.Plain}}">
+            {{- end}}
+          </datalist>
+          {{- /* Removed services are not suggested. Typing one still fills
+               in its amounts, and saving brings it back. */}}
+          <datalist id="removed-services">
+            {{- range .Removed}}
+            <option value="{{.Name}}" data-spent="{{.Parts.Plain}}" data-charged="{{.Charges.Plain}}">
+            {{- end}}
+          </datalist>
+        </div>
+      </div>
+      <div class="e2">
+        <label>Odometer <input name="odometer" inputmode="numeric" value="{{.Job.Odometer}}" placeholder="{{.Odometer}}"></label>
+        <label>I spent ($) <input name="spent" inputmode="decimal" value="{{.Job.Spent}}"></label>
+        <label>I charged ($) <input name="charged" inputmode="decimal" value="{{.Job.Charged}}"></label>
+        <label>Note <input name="note" value="{{.Job.Note}}" placeholder="Optional"></label>
+        {{- if .Number}}
+        <span class="row"><a class="btn" href="{{.Cancel}}">Cancel</a><button class="btn pri" type="submit">Save job</button></span>
+        {{- else}}
+        <button class="btn pri" type="submit">Add job</button>
+        {{- end}}
+      </div>
+      <input type="hidden" name="spent_typed" value="{{if .SpentTyped}}1{{end}}">
+      <input type="hidden" name="charged_typed" value="{{if .ChargedTyped}}1{{end}}">
+    </form>
+    <script src="/static/jobs.js" defer></script>
+{{- end}}
+
+{{/* The question before deleting a job, in place of the job form. */}}
+{{define "jobquestion"}}
+    <form class="entry ask" id="job-form" method="post" action="{{.Action}}">
+      <p>{{.Ask}} You can't undo this.</p>
+      <div class="row">
+        <a class="btn" href="{{.Cancel}}">Cancel</a>
+        <button class="btn danger" type="submit" autofocus>Delete job</button>
+      </div>
+    </form>
+{{- end}}
+
+{{/* The notice in place of the job form when the vehicle is archived. Its
+     message says why a job sent from a page opened before the archive was
+     refused. It has a Cancel everywhere but on the archived vehicle's own
+     page. */}}
+{{define "archivednotice"}}
+    <div class="entry{{if .Cancel}} ask{{end}}">
+      {{- with .Message}}
+      <p class="msg" role="alert">{{.}}</p>
+      {{- else}}
+      <p class="dim">This vehicle is archived, so it takes no new jobs. Bring it back to log one.</p>
+      {{- end}}
+      {{- with .Cancel}}
+      <div class="row"><a class="btn" href="{{.}}">Cancel</a></div>
+      {{- end}}
+    </div>
+{{- end}}
+
+{{/* "Edit" and "Delete" at the end of a job row. The dot is the job's
+     address. The rows of an archived vehicle's jobs leave the cell empty
+     instead of using this. */}}
+{{define "jobacts"}}<td class="acts nowrap"><a class="act" href="{{.}}/edit">Edit</a> <a class="act" href="{{.}}/delete">Delete</a></td>{{end}}

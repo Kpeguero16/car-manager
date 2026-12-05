@@ -1,0 +1,36 @@
+{{/* One vehicle's page: its heading, then the job form or what stands in
+     for it, then the vehicle's jobs. */}}
+{{define "pane"}}{{with .Vehicle}}
+    <div class="phead">
+      <div>
+        <h2>{{.Name}}{{if .Archived}} <span class="tag">archived</span>{{end}}</h2>
+        <div class="dim">{{.Customer}}{{with .Plate}} · {{.}}{{end}}{{if $.Jobs.Odometer.Known}} · {{$.Jobs.Odometer}} mi{{end}}</div>
+      </div>
+      <div class="row">
+        <span class="dim num totals">Charged <b>{{$.Jobs.Charged}}</b> · Spent <b>{{$.Jobs.Spent}}</b> · Profit <b>{{$.Jobs.Profit.Signed}}</b></span>
+        <a class="btn" href="/vehicles/{{.ID}}/edit">Edit</a>
+        {{- if .Archived}}
+        <form method="post" action="/vehicles/{{.ID}}/bring-back"><button class="btn" type="submit">Bring back</button></form>
+        {{- else}}
+        <form method="post" action="/vehicles/{{.ID}}/archive"><button class="btn" type="submit">Archive</button></form>
+        {{- end}}
+        {{- if not .HasJobs}}
+        <a class="btn" href="/vehicles/{{.ID}}/delete">Delete</a>
+        {{- end}}
+      </div>
+    </div>
+    {{- end}}
+    {{- template "jobentry" .Entry}}
+    {{- if .Jobs.Jobs}}
+    <table class="jobs">
+      <thead><tr><th>Date</th><th>Work done</th><th class="r">Odometer</th><th class="r">Spent</th><th class="r">Charged</th><th class="r">Profit</th><th class="acts"></th></tr></thead>
+      <tbody>
+        {{- range .Jobs.Jobs}}
+        <tr{{if eq .Number $.SavedNumber}} class="new"{{end}}><td class="nowrap">{{.Date.Format "Jan 2, 2006"}}</td><td>{{.Work}}{{with .Note}}<div class="dim sm">{{.}}</div>{{end}}</td><td class="r num dim">{{.Odometer}}</td><td class="r num">{{.Spent}}</td><td class="r num">{{.Charged}}</td><td class="r num"><b>{{.Profit.Signed}}</b></td>{{if $.Vehicle.Archived}}<td class="acts"></td>{{else}}{{template "jobacts" (printf "/vehicles/%d/jobs/%d" $.Vehicle.ID .Number)}}{{end}}</tr>
+        {{- end}}
+      </tbody>
+    </table>
+    {{- else}}
+    <p class="empty dim">Nothing logged for this vehicle yet.</p>
+    {{- end}}
+{{- end}}

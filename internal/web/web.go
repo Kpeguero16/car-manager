@@ -64,11 +64,6 @@ func New(s *signin.SignIn, r *records.Records, c clock.Clock) (*Server, error) {
 		}
 		srv.pages[name] = t
 	}
-	vehicles, err := template.ParseFS(templateFiles, "templates/layout.html", "templates/shell.html", "templates/vehicles.html")
-	if err != nil {
-		return nil, err
-	}
-	srv.pages["vehicles"] = vehicles
 	static, err := fs.Sub(staticFiles, "static")
 	if err != nil {
 		return nil, err
@@ -81,7 +76,9 @@ func New(s *signin.SignIn, r *records.Records, c clock.Clock) (*Server, error) {
 	srv.mux.HandleFunc("POST /signin", srv.signIn)
 	srv.mux.Handle("POST /signout", srv.signedIn(http.HandlerFunc(srv.signOut)))
 	srv.mux.Handle("GET /{$}", srv.signedIn(http.RedirectHandler(Tabs[0].Path, http.StatusSeeOther)))
-	srv.vehicleRoutes()
+	if err := srv.addVehicles(); err != nil {
+		return nil, err
+	}
 	srv.jobRoutes()
 	if err := srv.addSettings(); err != nil {
 		return nil, err

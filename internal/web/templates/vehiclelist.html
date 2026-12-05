@@ -1,0 +1,34 @@
+{{/* The frame of every screen of the "Vehicles & jobs" tab: the vehicle list
+     on the left, and on the right the screen's own "pane". */}}
+{{define "main"}}
+<main class="split" aria-label="{{.Tab.Name}}">
+  <nav class="side" aria-label="Vehicles">
+    <div class="side-s">
+      <input type="search" id="find" placeholder="Find a vehicle or customer" aria-label="Find a vehicle or customer" autocomplete="off">
+    </div>
+    <div class="slist">
+      <a class="srow all{{if .AllOn}} on{{end}}" href="/vehicles"{{if .AllOn}} aria-current="page"{{end}}>All jobs <span class="dim num">{{.JobCount}}</span></a>
+      {{- range .Customers}}
+      <section class="cust"{{if and .Archived (not $.ShowArchived)}} hidden{{end}}>
+        <h3 class="sgrp">{{.Name}}</h3>
+        {{- range .Vehicles}}
+        <a class="srow{{if eq .ID $.On}} on{{end}}" href="/vehicles/{{.ID}}"{{if eq .ID $.On}} aria-current="page"{{end}} data-find="{{.Name}} {{.Customer}} {{.Plate}}"
+          {{- if .Archived}} data-archived{{if not $.ShowArchived}} hidden{{end}}{{end}}>{{.Name}}{{if .Archived}} <span class="tag">archived</span>{{end}}</a>
+        {{- end}}
+      </section>
+      {{- end}}
+      <p class="dim none" id="find-none" hidden>Nothing matches.</p>
+    </div>
+    <div class="side-f">
+      {{- if .AnyArchived}}
+      <label class="check"><input type="checkbox" id="show-archived"{{if .ShowArchived}} checked{{end}}> Show archived</label>
+      {{- end}}
+      <a class="btn" href="/vehicles/new">+ New vehicle</a>
+    </div>
+  </nav>
+  <div class="pane">
+    {{- template "pane" .}}
+  </div>
+</main>
+<script src="/static/vehicles.js" defer></script>
+{{end}}
