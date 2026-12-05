@@ -12,10 +12,10 @@ import (
 // vehicleRoutes serves the "Vehicles & jobs" tab: the vehicle list on the
 // left, and on the right the picked vehicle or the form to add or edit one.
 func (s *Server) vehicleRoutes() {
-	s.mux.Handle("GET /vehicles", s.signedIn(http.HandlerFunc(s.allJobsPage)))
+	s.mux.Handle("GET /vehicles", s.signedIn(http.HandlerFunc(s.jobsPage)))
 	s.mux.Handle("GET /vehicles/new", s.signedIn(http.HandlerFunc(s.newVehiclePage)))
 	s.mux.Handle("POST /vehicles", s.signedIn(http.HandlerFunc(s.addVehicle)))
-	s.mux.Handle("GET /vehicles/{id}", s.signedIn(http.HandlerFunc(s.vehiclePage)))
+	s.mux.Handle("GET /vehicles/{id}", s.signedIn(http.HandlerFunc(s.jobsPage)))
 	s.mux.Handle("GET /vehicles/{id}/edit", s.signedIn(http.HandlerFunc(s.editVehiclePage)))
 	s.mux.Handle("POST /vehicles/{id}", s.signedIn(http.HandlerFunc(s.editVehicle)))
 	s.mux.Handle("POST /vehicles/{id}/archive", s.signedIn(http.HandlerFunc(s.archiveVehicle)))
@@ -23,7 +23,7 @@ func (s *Server) vehicleRoutes() {
 	s.mux.Handle("GET /vehicles/{id}/delete", s.signedIn(http.HandlerFunc(s.deleteVehiclePage)))
 	s.mux.Handle("POST /vehicles/{id}/delete", s.signedIn(http.HandlerFunc(s.deleteVehicle)))
 	s.mux.Handle("POST /vehicles/{id}/jobs", s.signedIn(http.HandlerFunc(s.addJob)))
-	s.mux.Handle("POST /jobs", s.signedIn(http.HandlerFunc(s.addJobOnAllJobs)))
+	s.mux.Handle("POST /jobs", s.signedIn(http.HandlerFunc(s.addJob)))
 }
 
 type vehiclesPage struct {
