@@ -213,15 +213,15 @@ func checkJob(typed TypedJob) (Job, error) {
 // service that is not on the price list joins it. When it is the job's only
 // service it takes the job's amounts, and otherwise it starts at zero. A
 // removed service comes back with its old amounts. AddJob
-// returns a *Problem for a mistake on the form, and ErrNoVehicle when there
-// is no such vehicle.
+// returns a *Problem for a mistake on the form, ErrArchivedVehicle for an
+// archived vehicle, and ErrNoVehicle when there is no such vehicle.
 func (r *Records) AddJob(ctx context.Context, vehicleID int64, typed TypedJob) (int64, error) {
 	j, err := checkJob(typed)
 	if err != nil {
 		return 0, err
 	}
 	number, err := r.addJob(ctx, vehicleID, j)
-	if err != nil && !errors.Is(err, ErrNoVehicle) {
+	if err != nil && !errors.Is(err, ErrNoVehicle) && !errors.Is(err, ErrArchivedVehicle) {
 		return 0, fmt.Errorf("records: add a job to vehicle %d: %w", vehicleID, err)
 	}
 	return number, err
@@ -233,12 +233,15 @@ func (r *Records) addJob(ctx context.Context, vehicleID int64, j Job) (int64, er
 		return 0, err
 	}
 	defer tx.Rollback()
-	var found int
-	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM vehicles WHERE id = ?", vehicleID).Scan(&found); err != nil {
+	var found, archived int
+	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*), COALESCE(MAX(archived), 0) FROM vehicles WHERE id = ?", vehicleID).Scan(&found, &archived); err != nil {
 		return 0, err
 	}
 	if found == 0 {
 		return 0, ErrNoVehicle
+	}
+	if archived == 1 {
+		return 0, ErrArchivedVehicle
 	}
 	var odometer any
 	if j.Odometer.Known {

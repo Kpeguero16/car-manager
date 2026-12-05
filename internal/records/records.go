@@ -64,6 +64,8 @@ var upgrades = []string{
 	// A removed service that jobs use stays, hidden from the Prices tab and
 	// the job form, so those jobs keep it.
 	`ALTER TABLE services ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0 CHECK (hidden IN (0, 1));`,
+	// An archived vehicle leaves the vehicle list and takes no new jobs.
+	`ALTER TABLE vehicles ADD COLUMN archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1));`,
 }
 
 // Setting keys.

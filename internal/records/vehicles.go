@@ -21,6 +21,10 @@ type Vehicle struct {
 	Customer string
 	Plate    string
 	VIN      string
+	// Archived and HasJobs are read from the database. Adding or editing a
+	// vehicle leaves them as they are.
+	Archived bool
+	HasJobs  bool
 }
 
 // Name is the vehicle as the app names it: year, make and model.
@@ -35,6 +39,16 @@ type Customer struct {
 	Vehicles []Vehicle
 }
 
+// Archived reports whether every vehicle of the customer is archived.
+func (c Customer) Archived() bool {
+	for _, v := range c.Vehicles {
+		if !v.Archived {
+			return false
+		}
+	}
+	return true
+}
+
 // Problem is a mistake on a form, with the message to show the mechanic.
 type Problem struct{ Message string }
 
@@ -42,6 +56,12 @@ func (p *Problem) Error() string { return p.Message }
 
 // ErrNoVehicle is returned for a vehicle that does not exist.
 var ErrNoVehicle = errors.New("records: no such vehicle")
+
+// ErrArchivedVehicle is the *Problem for a job on an archived vehicle.
+var ErrArchivedVehicle = &Problem{"This vehicle is archived. Bring it back to log a job on it."}
+
+// ErrVehicleHasJobs is the *Problem for deleting a vehicle that has jobs.
+var ErrVehicleHasJobs = &Problem{"This vehicle has jobs, so it can't be deleted. Archive it instead."}
 
 var fourDigits = regexp.MustCompile(`^[1-9][0-9]{3}$`)
 
@@ -126,13 +146,14 @@ func (r *Records) EditVehicle(ctx context.Context, v Vehicle) error {
 	return nil
 }
 
-const vehicleColumns = "id, COALESCE(CAST(year AS TEXT), ''), make, model, customer, plate, vin"
+const vehicleColumns = "id, COALESCE(CAST(year AS TEXT), ''), make, model, customer, plate, vin, archived, " +
+	"EXISTS (SELECT 1 FROM jobs WHERE jobs.vehicle_id = vehicles.id)"
 
 type scanner interface{ Scan(dest ...any) error }
 
 func scanVehicle(s scanner) (Vehicle, error) {
 	var v Vehicle
-	err := s.Scan(&v.ID, &v.Year, &v.Make, &v.Model, &v.Customer, &v.Plate, &v.VIN)
+	err := s.Scan(&v.ID, &v.Year, &v.Make, &v.Model, &v.Customer, &v.Plate, &v.VIN, &v.Archived, &v.HasJobs)
 	return v, err
 }
 
@@ -148,9 +169,64 @@ func (r *Records) Vehicle(ctx context.Context, id int64) (Vehicle, error) {
 	return v, nil
 }
 
-// Customers returns every vehicle grouped by customer. Names that differ
-// only by capital letters or spaces form one group, which shows
-// the name on the earliest vehicle added. Groups are in alphabetical order,
+// ArchiveVehicle archives the vehicle. It returns ErrNoVehicle when there is
+// no such vehicle.
+func (r *Records) ArchiveVehicle(ctx context.Context, id int64) error {
+	err := r.setArchived(ctx, id, true)
+	if err != nil && !errors.Is(err, ErrNoVehicle) {
+		return fmt.Errorf("records: archive vehicle %d: %w", id, err)
+	}
+	return err
+}
+
+// BringBackVehicle undoes ArchiveVehicle, so the vehicle takes jobs again.
+// It returns ErrNoVehicle when there is no such vehicle.
+func (r *Records) BringBackVehicle(ctx context.Context, id int64) error {
+	err := r.setArchived(ctx, id, false)
+	if err != nil && !errors.Is(err, ErrNoVehicle) {
+		return fmt.Errorf("records: bring back vehicle %d: %w", id, err)
+	}
+	return err
+}
+
+func (r *Records) setArchived(ctx context.Context, id int64, archived bool) error {
+	res, err := r.db.ExecContext(ctx, "UPDATE vehicles SET archived = ? WHERE id = ?", archived, id)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return ErrNoVehicle
+	}
+	return nil
+}
+
+// DeleteVehicle deletes a vehicle that has no jobs. It returns
+// ErrVehicleHasJobs when the vehicle has a job, and ErrNoVehicle when there is
+// no such vehicle.
+func (r *Records) DeleteVehicle(ctx context.Context, id int64) error {
+	// One statement checks for jobs and deletes, so a job saved at the same
+	// moment can't be left without its vehicle.
+	res, err := r.db.ExecContext(ctx,
+		"DELETE FROM vehicles WHERE id = ? AND NOT EXISTS (SELECT 1 FROM jobs WHERE vehicle_id = ?)", id, id)
+	if err != nil {
+		return fmt.Errorf("records: delete vehicle %d: %w", id, err)
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return fmt.Errorf("records: delete vehicle %d: %w", id, err)
+	} else if n == 1 {
+		return nil
+	}
+	if _, err := r.Vehicle(ctx, id); err != nil {
+		return err
+	}
+	return ErrVehicleHasJobs
+}
+
+// Customers returns every vehicle grouped by customer, archived ones
+// included. Names that differ only by capital letters or spaces form one
+// group, which shows the name on the earliest vehicle added. Groups are in alphabetical order,
 // and the vehicles in each group are in the order they were added.
 func (r *Records) Customers(ctx context.Context) ([]Customer, error) {
 	rows, err := r.db.QueryContext(ctx, "SELECT "+vehicleColumns+" FROM vehicles ORDER BY id")

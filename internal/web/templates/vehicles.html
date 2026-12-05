@@ -7,16 +7,22 @@
     <div class="slist">
       <a class="srow all{{if .AllOpen}} on{{end}}" href="/vehicles"{{if .AllOpen}} aria-current="page"{{end}}>All jobs <span class="dim num">{{.JobCount}}</span></a>
       {{- range .Customers}}
-      <section class="cust">
+      <section class="cust"{{if and .Archived (not $.ShowArchived)}} hidden{{end}}>
         <h3 class="sgrp">{{.Name}}</h3>
         {{- range .Vehicles}}
-        <a class="srow{{if eq .ID $.Picked.ID}} on{{end}}" href="/vehicles/{{.ID}}"{{if eq .ID $.Picked.ID}} aria-current="page"{{end}} data-find="{{.Name}} {{.Customer}} {{.Plate}}">{{.Name}}</a>
+        <a class="srow{{if eq .ID $.Picked.ID}} on{{end}}" href="/vehicles/{{.ID}}"{{if eq .ID $.Picked.ID}} aria-current="page"{{end}} data-find="{{.Name}} {{.Customer}} {{.Plate}}"
+          {{- if .Archived}} data-archived{{if not $.ShowArchived}} hidden{{end}}{{end}}>{{.Name}}{{if .Archived}} <span class="tag">archived</span>{{end}}</a>
         {{- end}}
       </section>
       {{- end}}
       <p class="dim none" id="find-none" hidden>Nothing matches.</p>
     </div>
-    <div class="side-f"><a class="btn" href="/vehicles/new">+ New vehicle</a></div>
+    <div class="side-f">
+      {{- if .AnyArchived}}
+      <label class="check"><input type="checkbox" id="show-archived"{{if .ShowArchived}} checked{{end}}> Show archived</label>
+      {{- end}}
+      <a class="btn" href="/vehicles/new">+ New vehicle</a>
+    </div>
   </nav>
   <div class="pane">
     {{- if .Form}}{{with .Form}}
@@ -47,20 +53,53 @@
       </div>
     </form>
     {{- end}}
+    {{- else if .Delete}}{{with .Picked}}
+    <div class="vform">
+      <h2>Delete the {{.Name}}?</h2>
+      {{- with $.Delete.Message}}
+      <p class="msg" role="alert">{{.}}</p>
+      <div class="row"><a class="btn" href="/vehicles/{{$.Picked.ID}}">Back to the vehicle</a></div>
+      {{- else}}
+      <p>{{.Customer}}'s vehicle has no jobs. Deleting it can't be undone.</p>
+      <form class="row" method="post" action="/vehicles/{{.ID}}/delete">
+        <a class="btn" href="/vehicles/{{.ID}}">Cancel</a>
+        <button class="btn danger" type="submit">Delete vehicle</button>
+      </form>
+      {{- end}}
+    </div>
+    {{- end}}
     {{- else if .Picked.ID}}{{with .Picked}}
     <div class="phead">
       <div>
-        <h2>{{.Name}}</h2>
+        <h2>{{.Name}}{{if .Archived}} <span class="tag">archived</span>{{end}}</h2>
         <div class="dim">{{.Customer}}{{with .Plate}} · {{.}}{{end}}{{if $.Jobs.Odometer.Known}} · {{$.Jobs.Odometer}} mi{{end}}</div>
       </div>
       <div class="row">
         <span class="dim num totals">Charged <b>{{$.Jobs.Charged}}</b> · Spent <b>{{$.Jobs.Spent}}</b> · Profit <b>{{$.Jobs.Profit.Signed}}</b></span>
         <a class="btn" href="/vehicles/{{.ID}}/edit">Edit</a>
+        {{- if .Archived}}
+        <form method="post" action="/vehicles/{{.ID}}/bring-back"><button class="btn" type="submit">Bring back</button></form>
+        {{- else}}
+        <form method="post" action="/vehicles/{{.ID}}/archive"><button class="btn" type="submit">Archive</button></form>
+        {{- end}}
+        {{- if not .HasJobs}}
+        <a class="btn" href="/vehicles/{{.ID}}/delete">Delete</a>
+        {{- end}}
       </div>
     </div>
     {{- end}}
     {{- if .JobForm}}
+    {{- if .Picked.Archived}}
+    <div class="entry">
+      {{- with .JobForm.Message}}
+      <p class="msg" role="alert">{{.}}</p>
+      {{- else}}
+      <p class="dim">This vehicle is archived, so it takes no new jobs. Bring it back to log one.</p>
+      {{- end}}
+    </div>
+    {{- else}}
     {{- template "jobform" .}}
+    {{- end}}
     {{- if $.Jobs.Jobs}}
     <table class="jobs">
       <thead><tr><th>Date</th><th>Work done</th><th class="r">Odometer</th><th class="r">Spent</th><th class="r">Charged</th><th class="r">Profit</th></tr></thead>
@@ -96,7 +135,7 @@
         {{- if .Picker}}
         <label>Vehicle <select name="vehicle" id="vehicle"{{if eq .Focus "vehicle"}} autofocus{{end}}>
           <option value="">Choose…</option>
-          {{- range $.Customers}}
+          {{- range $.Active}}
           <optgroup label="{{.Name}}">
             {{- range .Vehicles}}
             <option value="{{.ID}}"{{if eq .ID $.JobForm.Vehicle}} selected{{end}}>{{.Name}}</option>

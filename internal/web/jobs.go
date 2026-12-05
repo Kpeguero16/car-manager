@@ -178,8 +178,8 @@ func (s *Server) addJobOnAllJobs(w http.ResponseWriter, r *http.Request) {
 	case errors.As(err, &problem):
 		form.Message = problem.Message
 		form.Focus = "vehicle"
-		if !errors.Is(err, records.ErrNoVehiclePicked) {
-			// The picked vehicle exists, so the picker keeps it.
+		if !errors.Is(err, records.ErrNoVehiclePicked) && !errors.Is(err, records.ErrArchivedVehicle) {
+			// The picked vehicle takes jobs, so the picker keeps it.
 			form.Vehicle, _ = strconv.ParseInt(picked, 10, 64)
 			form.Focus = "service"
 		}

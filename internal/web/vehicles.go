@@ -18,17 +18,31 @@ func (s *Server) vehicleRoutes() {
 	s.mux.Handle("GET /vehicles/{id}", s.signedIn(http.HandlerFunc(s.vehiclePage)))
 	s.mux.Handle("GET /vehicles/{id}/edit", s.signedIn(http.HandlerFunc(s.editVehiclePage)))
 	s.mux.Handle("POST /vehicles/{id}", s.signedIn(http.HandlerFunc(s.editVehicle)))
+	s.mux.Handle("POST /vehicles/{id}/archive", s.signedIn(http.HandlerFunc(s.archiveVehicle)))
+	s.mux.Handle("POST /vehicles/{id}/bring-back", s.signedIn(http.HandlerFunc(s.bringBackVehicle)))
+	s.mux.Handle("GET /vehicles/{id}/delete", s.signedIn(http.HandlerFunc(s.deleteVehiclePage)))
+	s.mux.Handle("POST /vehicles/{id}/delete", s.signedIn(http.HandlerFunc(s.deleteVehicle)))
 	s.mux.Handle("POST /vehicles/{id}/jobs", s.signedIn(http.HandlerFunc(s.addJob)))
 	s.mux.Handle("POST /jobs", s.signedIn(http.HandlerFunc(s.addJobOnAllJobs)))
 }
 
 type vehiclesPage struct {
 	shellPage
+	// Customers are every vehicle by customer, archived ones included. Active
+	// leaves archived vehicles out, for the vehicle picker.
 	Customers []records.Customer
+	Active    []records.Customer
+	// AnyArchived is true when some vehicle is archived, so the list offers
+	// the "show archived" switch. ShowArchived starts it on, as it does when
+	// the picked vehicle is archived.
+	AnyArchived  bool
+	ShowArchived bool
 	// Picked is the vehicle open on the right. Its ID is 0 when none is.
 	Picked records.Vehicle
 	// Form is the form to add or edit a vehicle, when one is open.
 	Form *vehicleForm
+	// Delete asks whether to delete the picked vehicle, when it is open.
+	Delete *deleteForm
 
 	// The rest is for the picked vehicle when no vehicle form is open: its
 	// jobs, the job form and the price list the form picks from.
@@ -73,6 +87,20 @@ func (s *Server) renderVehicles(w http.ResponseWriter, r *http.Request, status i
 	}
 	page.shellPage = shellPage{Tab: Tabs[0], Tabs: Tabs}
 	page.Customers = customers
+	for _, c := range customers {
+		active := records.Customer{Name: c.Name}
+		for _, v := range c.Vehicles {
+			if v.Archived {
+				page.AnyArchived = true
+			} else {
+				active.Vehicles = append(active.Vehicles, v)
+			}
+		}
+		if active.Vehicles != nil {
+			page.Active = append(page.Active, active)
+		}
+	}
+	page.ShowArchived = page.Picked.Archived
 	page.JobCount = count
 	s.render(w, r, status, "vehicles", page)
 }
@@ -183,4 +211,77 @@ func (s *Server) editVehicle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, vehiclePath(v.ID), http.StatusSeeOther)
+}
+
+func (s *Server) archiveVehicle(w http.ResponseWriter, r *http.Request) {
+	v, ok := s.pickedVehicle(w, r)
+	if !ok {
+		return
+	}
+	if err := s.records.ArchiveVehicle(r.Context(), v.ID); errors.Is(err, records.ErrNoVehicle) {
+		http.NotFound(w, r)
+		return
+	} else if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	// He no longer expects to see it, so he goes back to "All jobs".
+	http.Redirect(w, r, "/vehicles", http.StatusSeeOther)
+}
+
+func (s *Server) bringBackVehicle(w http.ResponseWriter, r *http.Request) {
+	v, ok := s.pickedVehicle(w, r)
+	if !ok {
+		return
+	}
+	if err := s.records.BringBackVehicle(r.Context(), v.ID); errors.Is(err, records.ErrNoVehicle) {
+		http.NotFound(w, r)
+		return
+	} else if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	http.Redirect(w, r, vehiclePath(v.ID), http.StatusSeeOther)
+}
+
+// deleteForm asks whether to delete the picked vehicle. Message says why the
+// vehicle can't be deleted, when it can't.
+type deleteForm struct {
+	Message string
+}
+
+// deleteVehiclePage asks before deleting the vehicle, since a delete can't be
+// undone.
+func (s *Server) deleteVehiclePage(w http.ResponseWriter, r *http.Request) {
+	v, ok := s.pickedVehicle(w, r)
+	if !ok {
+		return
+	}
+	form := &deleteForm{}
+	if v.HasJobs {
+		form.Message = records.ErrVehicleHasJobs.Message
+	}
+	s.renderVehicles(w, r, http.StatusOK, vehiclesPage{Picked: v, Delete: form})
+}
+
+func (s *Server) deleteVehicle(w http.ResponseWriter, r *http.Request) {
+	v, ok := s.pickedVehicle(w, r)
+	if !ok {
+		return
+	}
+	err := s.records.DeleteVehicle(r.Context(), v.ID)
+	var problem *records.Problem
+	switch {
+	case errors.As(err, &problem):
+		v.HasJobs = true
+		s.renderVehicles(w, r, http.StatusUnprocessableEntity, vehiclesPage{Picked: v, Delete: &deleteForm{Message: problem.Message}})
+		return
+	case errors.Is(err, records.ErrNoVehicle):
+		http.NotFound(w, r)
+		return
+	case err != nil:
+		s.fail(w, r, err)
+		return
+	}
+	http.Redirect(w, r, "/vehicles", http.StatusSeeOther)
 }
