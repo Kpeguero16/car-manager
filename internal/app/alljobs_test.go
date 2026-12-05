@@ -196,6 +196,13 @@ func TestAllJobsRefusesAJobWithNoVehiclePicked(t *testing.T) {
 				t.Fatalf("ended on %s with status %d, want the form again with 422", p.Path, p.Status)
 			}
 			p.Shows(t, "Pick the vehicle the job was on.")
+			// The cursor waits in the picker, which shows no vehicle.
+			if got := pickedVehicle(t, p); got != "" {
+				t.Errorf("the picker shows %q", got)
+			}
+			if !strings.Contains(p.Body, `<select name="vehicle" id="vehicle" autofocus>`) {
+				t.Errorf("the cursor is not in the picker")
+			}
 			for _, typed := range []string{j.date, j.odometer, j.spent, j.charged, j.note, "Oil change"} {
 				if !strings.Contains(p.Body, `value="`+typed+`"`) {
 					t.Errorf("the form lost %q", typed)

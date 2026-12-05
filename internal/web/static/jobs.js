@@ -1,9 +1,9 @@
-// The job form on a vehicle's page and on "All jobs". The mechanic adds services by typing
-// part of a name and pressing Enter, and removes one with its × or with
-// Backspace in the empty box. Each picked service is a hidden "service"
-// field, in the order he added them. Spent and charged hold the sums of the
-// picked services' amounts until he types in one, and after that the app
-// leaves that field alone.
+// The job form on a vehicle's page and on "All jobs". The mechanic adds
+// services by typing part of a name and pressing Enter, and removes one with
+// its × or with Backspace in the empty box. Each picked service is a hidden
+// "service" field, in the order he added them. Spent and charged hold the
+// sums of the picked services' amounts until he types in one, and after that
+// the app leaves that field alone.
 (function () {
   const form = document.getElementById("job-form");
   const box = document.getElementById("service");

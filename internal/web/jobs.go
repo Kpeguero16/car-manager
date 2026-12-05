@@ -177,10 +177,11 @@ func (s *Server) addJobOnAllJobs(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.As(err, &problem):
 		form.Message = problem.Message
-		form.Vehicle, _ = strconv.ParseInt(picked, 10, 64)
-		form.Focus = "service"
-		if form.Vehicle == 0 {
-			form.Focus = "vehicle"
+		form.Focus = "vehicle"
+		if !errors.Is(err, records.ErrNoVehiclePicked) {
+			// The picked vehicle exists, so the picker keeps it.
+			form.Vehicle, _ = strconv.ParseInt(picked, 10, 64)
+			form.Focus = "service"
 		}
 		s.renderAllJobs(w, r, http.StatusUnprocessableEntity, form, 0)
 		return
