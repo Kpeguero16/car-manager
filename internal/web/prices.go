@@ -34,6 +34,9 @@ type priceRow struct {
 	Charges string
 	Parts   string
 	Profit  records.Cents
+	// Refused is true when the fields hold what he typed. The saved profit
+	// would not match them, so the row shows none.
+	Refused bool
 	// New is true for the row just saved, which the page highlights.
 	New bool
 }
@@ -43,8 +46,10 @@ type pricesPage struct {
 	Rows []priceRow
 	// NewRow is the new-service row at the bottom.
 	NewRow priceRow
-	// Saved is the message about the service just saved.
-	Saved string
+	// Saved is the message about the service just saved, made from
+	// savedMessage with the service's name for %s.
+	Saved        string
+	savedMessage string
 	// Message is the mistake on the row with MessageID, or on the
 	// new-service row when MessageID is 0.
 	Message   string
@@ -52,16 +57,15 @@ type pricesPage struct {
 }
 
 // What a saved row leads to: the ?key=id in the address and the message it
-// shows, with the service's name filled in.
-var priceMessages = map[string]string{
-	"added":  "Added %s.",
-	"back":   "%s is back on the price list with its old amounts.",
-	"edited": "Saved %s.",
+// shows, with the service's name for %s.
+var priceMessages = []struct{ key, message string }{
+	{"added", "Added %s."},
+	{"back", "%s is back on the price list with its old amounts."},
+	{"edited", "Saved %s."},
 }
 
 // renderPrices shows the Prices tab. typed is what he typed on the row the
-// page's message is about. saved is the ID of a service just saved, or 0,
-// and page.Saved is then the message about it, with %s for its name.
+// page's message is about. saved is the ID of a service just saved, or 0.
 func (s *Server) renderPrices(w http.ResponseWriter, r *http.Request, status int, page pricesPage, typed records.TypedService, saved int64) {
 	services, err := s.records.Services(r.Context())
 	if err != nil {
@@ -74,20 +78,17 @@ func (s *Server) renderPrices(w http.ResponseWriter, r *http.Request, status int
 			page.Tab = tab
 		}
 	}
-	// page.Saved names the saved service, which is gone if it was
-	// removed since.
-	format := page.Saved
-	page.Saved = ""
 	typedRow := func(row *priceRow) {
-		row.Name, row.Charges, row.Parts = typed.Name, typed.Charges, typed.Parts
+		row.Name, row.Charges, row.Parts, row.Refused = typed.Name, typed.Charges, typed.Parts, true
 	}
 	for _, sv := range services {
 		row := priceRow{ID: sv.ID, Name: sv.Name, Charges: sv.Charges.Plain(), Parts: sv.Parts.Plain(), Profit: sv.Charges - sv.Parts, New: sv.ID == saved}
 		if page.Message != "" && page.MessageID == sv.ID {
 			typedRow(&row)
 		}
-		if row.New {
-			page.Saved = fmt.Sprintf(format, sv.Name)
+		// The saved service is gone if it was removed since.
+		if row.New && page.savedMessage != "" {
+			page.Saved = fmt.Sprintf(page.savedMessage, sv.Name)
 		}
 		page.Rows = append(page.Rows, row)
 	}
@@ -100,9 +101,10 @@ func (s *Server) renderPrices(w http.ResponseWriter, r *http.Request, status int
 func (s *Server) pricesPage(w http.ResponseWriter, r *http.Request) {
 	var page pricesPage
 	var saved int64
-	for key, message := range priceMessages {
-		if id, err := strconv.ParseInt(r.URL.Query().Get(key), 10, 64); err == nil {
-			page.Saved, saved = message, id
+	for _, m := range priceMessages {
+		if id, err := strconv.ParseInt(r.URL.Query().Get(m.key), 10, 64); err == nil {
+			page.savedMessage, saved = m.message, id
+			break
 		}
 	}
 	s.renderPrices(w, r, http.StatusOK, page, records.TypedService{}, saved)

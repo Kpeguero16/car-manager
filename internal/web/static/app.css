@@ -169,7 +169,7 @@ table.jobs { width: 100%; border-collapse: collapse; }
 .entry .ok { background: var(--card); }
 
 /* The Prices tab: one row per service, each with its own fields. */
-.body > p { margin: 0 0 10px; }
+.prices-tab > p { margin: 0 0 10px; }
 table.prices { width: 100%; max-width: 820px; border-collapse: collapse; }
 .prices th { text-align: left; font-weight: 500; color: var(--muted-foreground); font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
 .prices th.r { text-align: right; }

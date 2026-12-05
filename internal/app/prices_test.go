@@ -34,7 +34,7 @@ var (
 	actionOf   = regexp.MustCompile(`<form[^>]*\bid="([^"]*)"[^>]*\baction="([^"]*)"`)
 )
 
-// priceCells reads one cell as the mechanic sees it: the value of the field
+// priceCell reads one cell as the mechanic sees it: the value of the field
 // in it, or else its text.
 func priceCell(td string) string {
 	if m := inputValue.FindStringSubmatch(td); m != nil {
@@ -220,7 +220,7 @@ func TestTheAppRefusesASecondServiceWithTheSameName(t *testing.T) {
 	}
 	p.Shows(t, "Oil change is already on the price list.")
 	_, rows := prices(t, p)
-	if got := strings.Join(rows, "\n"); got != "Oil change | 85.00 | 38.00 | +$47.00\noil change | 31 | 2 | +$30.00" {
+	if got := strings.Join(rows, "\n"); got != "Oil change | 85.00 | 38.00 | +$47.00\noil change | 31 | 2 | " {
 		t.Errorf("after the refusals the tab shows\n%s", got)
 	}
 	_, rows = prices(t, b.Get("/prices"))
@@ -274,6 +274,7 @@ func TestRemoveHidesAServiceThatJobsUseAndTheyKeepShowingIt(t *testing.T) {
 	b, accordPage := vehicleWithJobs(t)
 	logJob(t, b, accordPage, job{date: "2026-11-20", services: []string{"Oil change", "Tire rotation"}, spent: "38", charged: "85"})
 
+	oilChange := servicePath(t, b.Get("/prices"), "Oil change")
 	p := removeService(t, b, "Oil change")
 	if _, rows := prices(t, p); strings.Join(rows, "\n") != "Tire rotation | 0.00 | 0.00 | $0.00" {
 		t.Errorf("the price list is %v", rows)
@@ -287,8 +288,10 @@ func TestRemoveHidesAServiceThatJobsUseAndTheyKeepShowingIt(t *testing.T) {
 		t.Errorf("the job is %v, want %v", got, want)
 	}
 	// A hidden service can't be changed or removed again.
-	if p := b.Post("/prices/1", service{"Oil change", "1", "1"}.form()); p.Status != http.StatusNotFound {
-		t.Errorf("saving the hidden service got status %d, want 404", p.Status)
+	for _, path := range []string{oilChange, oilChange + "/remove"} {
+		if p := b.Post(path, service{"Oil change", "1", "1"}.form()); p.Status != http.StatusNotFound {
+			t.Errorf("POST %s on the hidden service got status %d, want 404", path, p.Status)
+		}
 	}
 }
 

@@ -85,11 +85,16 @@ func (r *Records) addService(ctx context.Context, s Service) (int64, bool, error
 		}
 		return old.ID, true, tx.Commit()
 	}
-	res, err := tx.ExecContext(ctx, "INSERT INTO services (name, charges_cents, parts_cents) VALUES (?, ?, ?)", s.Name, s.Charges, s.Parts)
-	if err != nil {
-		return 0, false, err
+	// Another browser may have added the name since the check, so a
+	// conflict here is the same mistake.
+	var id int64
+	err = tx.QueryRowContext(ctx,
+		`INSERT INTO services (name, charges_cents, parts_cents) VALUES (?, ?, ?)
+		ON CONFLICT (name COLLATE NOCASE) DO NOTHING RETURNING id`,
+		s.Name, s.Charges, s.Parts).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, false, &Problem{s.Name + " is already on the price list."}
 	}
-	id, err := res.LastInsertId()
 	if err != nil {
 		return 0, false, err
 	}

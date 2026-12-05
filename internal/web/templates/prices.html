@@ -1,5 +1,5 @@
 {{define "main"}}
-<main class="body" aria-label="{{.Tab.Name}}">
+<main class="body prices-tab" aria-label="{{.Tab.Name}}">
   {{with .Saved}}<p class="ok" role="status">{{.}}</p>{{end}}
   {{with .Message}}<p class="msg" role="alert">{{.}}</p>{{end}}
   <p class="dim">
@@ -19,7 +19,7 @@
         <td><input form="service-{{.ID}}" name="name" value="{{.Name}}" aria-label="Service name" required></td>
         <td class="n"><input form="service-{{.ID}}" class="r num" name="charges" inputmode="decimal" value="{{.Charges}}" aria-label="{{.Name}}: what you charge"></td>
         <td class="n"><input form="service-{{.ID}}" class="r num" name="parts" inputmode="decimal" value="{{.Parts}}" aria-label="{{.Name}}: what the parts usually cost"></td>
-        <td class="r num">{{.Profit.Signed}}</td>
+        <td class="r num">{{if not .Refused}}{{.Profit.Signed}}{{end}}</td>
         <td class="r nowrap"><button class="btn" form="service-{{.ID}}" type="submit">Save</button> <button class="btn" form="remove-{{.ID}}" type="submit">Remove</button></td>
       </tr>
       {{- end}}
