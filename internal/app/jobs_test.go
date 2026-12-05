@@ -43,7 +43,8 @@ type jobRow struct {
 var (
 	jobList = regexp.MustCompile(`(?s)<table class="jobs">.*?<tbody>(.*?)</tbody>`)
 	jobTR   = regexp.MustCompile(`(?s)<tr( class="new")?>(.*?)</tr>`)
-	jobTD   = regexp.MustCompile(`(?s)<td[^>]*>(.*?)</td>`)
+	// The cell with "Edit" and "Delete" has class "acts" and is skipped.
+	jobTD = regexp.MustCompile(`(?s)<td(?: class="([^"]*)")?[^>]*>(.*?)</td>`)
 )
 
 // jobRows reads the vehicle's job list, top row first.
@@ -60,7 +61,9 @@ func jobRows(t *testing.T, p apptest.Page) []jobRow {
 	for _, tr := range jobTR.FindAllStringSubmatch(list[1], -1) {
 		var cells []string
 		for _, td := range jobTD.FindAllStringSubmatch(tr[2], -1) {
-			cells = append(cells, text(td[1]))
+			if !strings.Contains(td[1], "acts") {
+				cells = append(cells, text(td[2]))
+			}
 		}
 		if len(cells) != 6 {
 			t.Fatalf("a job row has %d cells, want 6: %q", len(cells), cells)

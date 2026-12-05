@@ -126,23 +126,44 @@ type Service struct {
 // Services returns the price list in alphabetical order. Removed services
 // are left out.
 func (r *Records) Services(ctx context.Context) ([]Service, error) {
-	rows, err := r.db.QueryContext(ctx, "SELECT id, name, charges_cents, parts_cents FROM services WHERE hidden = 0 ORDER BY name COLLATE NOCASE, id")
+	s, err := r.services(ctx, false)
 	if err != nil {
 		return nil, fmt.Errorf("records: list services: %w", err)
+	}
+	return s, nil
+}
+
+// RemovedServices returns the services taken off the price list that jobs
+// still use, in alphabetical order. Editing or deleting the last job with
+// one deletes it. Typing one on a job brings it back with
+// these amounts.
+func (r *Records) RemovedServices(ctx context.Context) ([]Service, error) {
+	s, err := r.services(ctx, true)
+	if err != nil {
+		return nil, fmt.Errorf("records: list removed services: %w", err)
+	}
+	return s, nil
+}
+
+func (r *Records) services(ctx context.Context, removed bool) ([]Service, error) {
+	hidden := 0
+	if removed {
+		hidden = 1
+	}
+	rows, err := r.db.QueryContext(ctx, "SELECT id, name, charges_cents, parts_cents FROM services WHERE hidden = ? ORDER BY name COLLATE NOCASE, id", hidden)
+	if err != nil {
+		return nil, err
 	}
 	defer rows.Close()
 	var services []Service
 	for rows.Next() {
 		var s Service
 		if err := rows.Scan(&s.ID, &s.Name, &s.Charges, &s.Parts); err != nil {
-			return nil, fmt.Errorf("records: list services: %w", err)
+			return nil, err
 		}
 		services = append(services, s)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("records: list services: %w", err)
-	}
-	return services, nil
+	return services, rows.Err()
 }
 
 // TypedJob is the job form as the mechanic filled it in. Services are names,
@@ -172,6 +193,21 @@ func (j Job) Work() string { return strings.Join(j.Services, ", ") }
 
 // Profit is charged minus spent.
 func (j Job) Profit() Cents { return j.Charged - j.Spent }
+
+// Typed is the job as the job form holds it, for editing.
+func (j Job) Typed() TypedJob {
+	t := TypedJob{
+		Date:     j.Date.Format(DateLayout),
+		Services: j.Services,
+		Spent:    j.Spent.Plain(),
+		Charged:  j.Charged.Plain(),
+		Note:     j.Note,
+	}
+	if j.Odometer.Known {
+		t.Odometer = strconv.FormatInt(j.Odometer.Reading, 10)
+	}
+	return t
+}
 
 // DateLayout is how a job's date is typed and stored: year, month and day.
 const DateLayout = "2006-01-02"
@@ -209,6 +245,9 @@ func checkJob(typed TypedJob) (Job, error) {
 	return j, nil
 }
 
+// ErrNoJob is returned for a job that does not exist.
+var ErrNoJob = errors.New("records: no such job")
+
 // AddJob saves a new job on the vehicle and returns the job's number. A
 // service that is not on the price list joins it. When it is the job's only
 // service it takes the job's amounts, and otherwise it starts at zero. A
@@ -233,20 +272,12 @@ func (r *Records) addJob(ctx context.Context, vehicleID int64, j Job) (int64, er
 		return 0, err
 	}
 	defer tx.Rollback()
-	var found int
-	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM vehicles WHERE id = ?", vehicleID).Scan(&found); err != nil {
+	if err := vehicleExists(ctx, tx, vehicleID); err != nil {
 		return 0, err
-	}
-	if found == 0 {
-		return 0, ErrNoVehicle
-	}
-	var odometer any
-	if j.Odometer.Known {
-		odometer = j.Odometer.Reading
 	}
 	res, err := tx.ExecContext(ctx,
 		"INSERT INTO jobs (vehicle_id, date, odometer, spent_cents, charged_cents, note) VALUES (?, ?, ?, ?, ?, ?)",
-		vehicleID, j.Date.Format(DateLayout), odometer, j.Spent, j.Charged, j.Note)
+		vehicleID, j.Date.Format(DateLayout), odometerColumn(j.Odometer), j.Spent, j.Charged, j.Note)
 	if err != nil {
 		return 0, err
 	}
@@ -254,6 +285,128 @@ func (r *Records) addJob(ctx context.Context, vehicleID int64, j Job) (int64, er
 	if err != nil {
 		return 0, err
 	}
+	if err := putServices(ctx, tx, number, j); err != nil {
+		return 0, err
+	}
+	return number, tx.Commit()
+}
+
+// EditJob replaces every field of the job with the given number, and moves
+// it to the vehicle with vehicleID. The job keeps its number. Its services
+// follow the rules of AddJob, and a removed service that no job uses any
+// more is deleted. EditJob returns a *Problem for a mistake on
+// the form, ErrNoJob when there is no such job and ErrNoVehicle when there
+// is no such vehicle.
+func (r *Records) EditJob(ctx context.Context, number, vehicleID int64, typed TypedJob) error {
+	j, err := checkJob(typed)
+	if err != nil {
+		return err
+	}
+	err = r.editJob(ctx, number, vehicleID, j)
+	if err != nil && !errors.Is(err, ErrNoVehicle) && !errors.Is(err, ErrNoJob) {
+		return fmt.Errorf("records: edit job %d: %w", number, err)
+	}
+	return err
+}
+
+func (r *Records) editJob(ctx context.Context, number, vehicleID int64, j Job) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := vehicleExists(ctx, tx, vehicleID); err != nil {
+		return err
+	}
+	res, err := tx.ExecContext(ctx,
+		"UPDATE jobs SET vehicle_id = ?, date = ?, odometer = ?, spent_cents = ?, charged_cents = ?, note = ? WHERE id = ?",
+		vehicleID, j.Date.Format(DateLayout), odometerColumn(j.Odometer), j.Spent, j.Charged, j.Note, number)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return ErrNoJob
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM job_services WHERE job_id = ?", number); err != nil {
+		return err
+	}
+	if err := putServices(ctx, tx, number, j); err != nil {
+		return err
+	}
+	if err := dropUnusedRemoved(ctx, tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// DeleteJob deletes the job with the given number. Its number is never used
+// again. A removed service that no job uses any more is deleted too. It
+// returns ErrNoJob when there is no such job.
+func (r *Records) DeleteJob(ctx context.Context, number int64) error {
+	err := r.deleteJob(ctx, number)
+	if err != nil && !errors.Is(err, ErrNoJob) {
+		return fmt.Errorf("records: delete job %d: %w", number, err)
+	}
+	return err
+}
+
+func (r *Records) deleteJob(ctx context.Context, number int64) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, "DELETE FROM jobs WHERE id = ?", number)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return ErrNoJob
+	}
+	if err := dropUnusedRemoved(ctx, tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// dropUnusedRemoved deletes the removed services that no job uses any more.
+// They were kept only for those jobs, as removing a service that no job uses
+// deletes it.
+func dropUnusedRemoved(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx,
+		"DELETE FROM services WHERE hidden = 1 AND NOT EXISTS (SELECT 1 FROM job_services WHERE service_id = services.id)")
+	return err
+}
+
+// vehicleExists returns ErrNoVehicle unless there is a vehicle with the
+// given ID.
+func vehicleExists(ctx context.Context, tx *sql.Tx, vehicleID int64) error {
+	var found int
+	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM vehicles WHERE id = ?", vehicleID).Scan(&found); err != nil {
+		return err
+	}
+	if found == 0 {
+		return ErrNoVehicle
+	}
+	return nil
+}
+
+// odometerColumn is the odometer column's value: NULL for a blank reading.
+func odometerColumn(o Odometer) any {
+	if !o.Known {
+		return nil
+	}
+	return o.Reading
+}
+
+// putServices gives the job with the given number the services of j, in
+// order. A new service joins the price list, with the job's amounts when it
+// is the only service and at zero otherwise.
+func putServices(ctx context.Context, tx *sql.Tx, number int64, j Job) error {
 	charges, parts := Cents(0), Cents(0)
 	if len(j.Services) == 1 {
 		charges, parts = j.Charged, j.Spent
@@ -268,13 +421,13 @@ func (r *Records) addJob(ctx context.Context, vehicleID int64, j Job) (int64, er
 			ON CONFLICT (name COLLATE NOCASE) DO UPDATE SET hidden = 0 RETURNING id`,
 			name, charges, parts).Scan(&id)
 		if err != nil {
-			return 0, err
+			return err
 		}
 		if _, err := tx.ExecContext(ctx, "INSERT INTO job_services (job_id, position, service_id) VALUES (?, ?, ?)", number, i, id); err != nil {
-			return 0, err
+			return err
 		}
 	}
-	return number, tx.Commit()
+	return nil
 }
 
 // JobList is a vehicle's jobs, newest first, with their totals.
@@ -292,64 +445,71 @@ func (l JobList) Profit() Cents { return l.Charged - l.Spent }
 // JobsOf returns the vehicle's jobs, newest first. Jobs on the same date are
 // in the reverse of the order they were saved.
 func (r *Records) JobsOf(ctx context.Context, vehicleID int64) (JobList, error) {
-	l, err := r.jobsOf(ctx, vehicleID)
+	jobs, err := r.readJobs(ctx, "WHERE j.vehicle_id = ?", vehicleID)
 	if err != nil {
 		return JobList{}, fmt.Errorf("records: list the jobs on vehicle %d: %w", vehicleID, err)
 	}
-	return l, nil
-}
-
-func (r *Records) jobsOf(ctx context.Context, vehicleID int64) (JobList, error) {
 	var l JobList
-	rows, err := r.db.QueryContext(ctx,
-		"SELECT id, date, odometer, spent_cents, charged_cents, note FROM jobs WHERE vehicle_id = ? ORDER BY date DESC, id DESC",
-		vehicleID)
-	if err != nil {
-		return l, err
-	}
-	defer rows.Close()
-	index := map[int64]int{}
-	for rows.Next() {
-		var j Job
-		var date string
-		var odometer sql.NullInt64
-		if err := rows.Scan(&j.Number, &date, &odometer, &j.Spent, &j.Charged, &j.Note); err != nil {
-			return l, err
-		}
-		if j.Date, err = time.Parse(DateLayout, date); err != nil {
-			return l, err
-		}
-		j.Odometer = Odometer{Reading: odometer.Int64, Known: odometer.Valid}
-		index[j.Number] = len(l.Jobs)
-		l.Jobs = append(l.Jobs, j)
+	for _, j := range jobs {
+		l.Jobs = append(l.Jobs, j.Job)
 		l.Spent += j.Spent
 		l.Charged += j.Charged
 		if j.Odometer.Known && (!l.Odometer.Known || j.Odometer.Reading > l.Odometer.Reading) {
 			l.Odometer = j.Odometer
 		}
 	}
-	if err := rows.Err(); err != nil {
-		return l, err
-	}
-	rows.Close()
+	return l, nil
+}
 
-	rows, err = r.db.QueryContext(ctx,
-		`SELECT js.job_id, s.name FROM job_services js
-		JOIN jobs j ON j.id = js.job_id JOIN services s ON s.id = js.service_id
-		WHERE j.vehicle_id = ? ORDER BY js.job_id, js.position`,
-		vehicleID)
+// Job returns the job with the given number and its vehicle, or ErrNoJob.
+func (r *Records) Job(ctx context.Context, number int64) (VehicleJob, error) {
+	jobs, err := r.readJobs(ctx, "WHERE j.id = ?", number)
 	if err != nil {
-		return l, err
+		return VehicleJob{}, fmt.Errorf("records: read job %d: %w", number, err)
+	}
+	if len(jobs) == 0 {
+		return VehicleJob{}, ErrNoJob
+	}
+	return jobs[0], nil
+}
+
+// readJobs returns the jobs that where picks, with their vehicles and
+// services, newest first. Jobs on the same date are in the reverse of the
+// order they were saved. It reads them in one query, so a job saved at the
+// same moment is either listed whole or not at all.
+func (r *Records) readJobs(ctx context.Context, where string, args ...any) ([]VehicleJob, error) {
+	rows, err := r.db.QueryContext(ctx,
+		`SELECT j.id, j.date, j.odometer, j.spent_cents, j.charged_cents, j.note,
+			v.id, COALESCE(CAST(v.year AS TEXT), ''), v.make, v.model, v.customer, v.plate, v.vin, s.name
+		FROM jobs j JOIN vehicles v ON v.id = j.vehicle_id
+		JOIN job_services js ON js.job_id = j.id JOIN services s ON s.id = js.service_id
+		`+where+`
+		ORDER BY j.date DESC, j.id DESC, js.position`, args...)
+	if err != nil {
+		return nil, err
 	}
 	defer rows.Close()
+	var jobs []VehicleJob
 	for rows.Next() {
-		var number int64
-		var name string
-		if err := rows.Scan(&number, &name); err != nil {
-			return l, err
+		var j VehicleJob
+		var date, service string
+		var odometer sql.NullInt64
+		v := &j.Vehicle
+		if err := rows.Scan(&j.Number, &date, &odometer, &j.Spent, &j.Charged, &j.Note,
+			&v.ID, &v.Year, &v.Make, &v.Model, &v.Customer, &v.Plate, &v.VIN, &service); err != nil {
+			return nil, err
 		}
-		j := &l.Jobs[index[number]]
-		j.Services = append(j.Services, name)
+		// A job has a row for each of its services, one after another.
+		if n := len(jobs); n > 0 && jobs[n-1].Number == j.Number {
+			jobs[n-1].Services = append(jobs[n-1].Services, service)
+			continue
+		}
+		if j.Date, err = time.Parse(DateLayout, date); err != nil {
+			return nil, err
+		}
+		j.Odometer = Odometer{Reading: odometer.Int64, Known: odometer.Valid}
+		j.Services = []string{service}
+		jobs = append(jobs, j)
 	}
-	return l, rows.Err()
+	return jobs, rows.Err()
 }

@@ -201,3 +201,13 @@ table.prices { width: 100%; max-width: 820px; border-collapse: collapse; }
 .prices td.n { width: 120px; }
 .prices input { padding: 4px 8px; }
 .prices tr.new td { animation: flash 2s ease-out; }
+
+/* "Edit" and "Delete" on each job row, and the job form while it edits a
+   job or asks to confirm deleting one. */
+.jobs td.acts { text-align: right; }
+.jobs a.act { color: var(--muted-foreground); font-size: 12px; }
+.jobs a.act:hover { color: var(--foreground); }
+.ehead { font-size: 14px; margin: 0; }
+.e2 .row { justify-content: flex-start; }
+.entry.ask .row { justify-content: flex-start; }
+.btn.danger { background: var(--danger); color: var(--primary-foreground); border-color: transparent; }

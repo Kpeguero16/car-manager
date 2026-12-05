@@ -13,8 +13,9 @@ import (
 var (
 	allJobsTable = regexp.MustCompile(`(?s)<table class="jobs all"[^>]*>(.*?)</table>`)
 	allJobsTR    = regexp.MustCompile(`(?s)<tr[^>]*>(.*?)</tr>`)
-	allJobsCell  = regexp.MustCompile(`(?s)<t[dh][^>]*>(.*?)</t[dh]>`)
-	allJobsFoot  = regexp.MustCompile(`(?s)<p class="foot[^"]*"[^>]*>(.*?)</p>`)
+	// The cell with "Edit" and "Delete" has class "acts" and is skipped.
+	allJobsCell = regexp.MustCompile(`(?s)<t[dh](?: class="([^"]*)")?[^>]*>(.*?)</t[dh]>`)
+	allJobsFoot = regexp.MustCompile(`(?s)<p class="foot[^"]*"[^>]*>(.*?)</p>`)
 )
 
 // text is s as a reader sees it, with tags removed and spaces collapsed.
@@ -38,7 +39,9 @@ func allJobsRows(t *testing.T, p apptest.Page) []string {
 		}
 		var cells []string
 		for _, td := range allJobsCell.FindAllStringSubmatch(tr[1], -1) {
-			cells = append(cells, text(td[1]))
+			if !strings.Contains(td[1], "acts") {
+				cells = append(cells, text(td[2]))
+			}
 		}
 		rows = append(rows, strings.Join(cells, " | "))
 	}
