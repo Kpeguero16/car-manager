@@ -1,4 +1,4 @@
-// The job form on a vehicle's page. The mechanic adds services by typing
+// The job form on a vehicle's page and on "All jobs". The mechanic adds services by typing
 // part of a name and pressing Enter, and removes one with its × or with
 // Backspace in the empty box. Each picked service is a hidden "service"
 // field, in the order he added them. Spent and charged hold the sums of the
@@ -109,6 +109,22 @@
   for (const field of amounts) {
     form.elements[field].addEventListener("input", () => {
       form.elements[field + "_typed"].value = "1";
+    });
+  }
+
+  // The vehicle picker on "All jobs". Picking a vehicle moves on to the
+  // services. "+ New vehicle…" opens the new vehicle form, which comes back
+  // here with the new vehicle picked.
+  const vehicle = document.getElementById("vehicle");
+  if (vehicle) {
+    vehicle.addEventListener("change", () => {
+      if (vehicle.value === "new") {
+        // Going back to this page then shows no vehicle picked.
+        vehicle.value = "";
+        location.href = "/vehicles/new?for=all-jobs";
+      } else if (vehicle.value) {
+        box.focus();
+      }
     });
   }
 })();
