@@ -61,6 +61,9 @@ var upgrades = []string{
 		service_id INTEGER NOT NULL REFERENCES services (id),
 		PRIMARY KEY (job_id, position)
 	) STRICT;`,
+	// A removed service that jobs use stays, hidden from the Prices tab and
+	// the job form, so those jobs keep it.
+	`ALTER TABLE services ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0 CHECK (hidden IN (0, 1));`,
 }
 
 // Setting keys.
