@@ -128,7 +128,7 @@ func TestMoneyOpensOnThisYear(t *testing.T) {
 	}
 }
 
-func TestThePickerListsThisYearEveryYearWithAJobAndAllTime(t *testing.T) {
+func TestMoneyPickerListsThisYearEveryYearWithAJobAndAllTime(t *testing.T) {
 	_, b := setUp(t)
 	accordPage, _, _ := moneyJobs(t, b)
 	// A job typed with a later year still gets its year in the picker.
@@ -185,7 +185,7 @@ func TestMoneyTurnsToTheNewYearByTheClock(t *testing.T) {
 	sameLines(t, "the picker on January 1", years, []string{"2027 (shown)", "2026", "All time"})
 }
 
-func TestTheTableListsEachVehicleWithAJobInThePeriodArchivedOnesMarked(t *testing.T) {
+func TestMoneyTableListsEachVehicleWithAJobInThePeriodArchivedOnesMarked(t *testing.T) {
 	_, b := setUp(t)
 	accordPage, f150Page, _ := moneyJobs(t, b)
 	archive(t, b, accordPage)
@@ -199,7 +199,7 @@ func TestTheTableListsEachVehicleWithAJobInThePeriodArchivedOnesMarked(t *testin
 	b.Get(accordPage).Shows(t, "2014 Honda Accord archived", "Marcus Bell · KLM-4821")
 }
 
-func TestAllTimeAddsUpEveryJobWithAPairOfBarsPerYear(t *testing.T) {
+func TestMoneyAllTimeAddsUpEveryJobWithAPairOfBarsPerYear(t *testing.T) {
 	_, b := setUp(t)
 	accordPage, f150Page, tacomaPage := moneyJobs(t, b)
 
@@ -244,7 +244,7 @@ func TestMoneyFollowsAnEditedOrDeletedJob(t *testing.T) {
 	})
 }
 
-func TestAPeriodWithNoJobsShowsZerosAndAnUnknownPeriodIsNotFound(t *testing.T) {
+func TestMoneyForAPeriodWithNoJobsShowsZerosAndAnUnknownPeriodIsNotFound(t *testing.T) {
 	_, b := setUp(t)
 	p := b.Get("/money?year=all")
 	if got, want := totals(t, p), "Charged, all time $0.00 Spent on parts, all time $0.00 Profit, all time $0.00"; got != want {
