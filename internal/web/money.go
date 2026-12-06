@@ -27,17 +27,44 @@ func (s *Server) addMoney() error {
 type moneyPage struct {
 	shellPage
 	records.Money
-	// Period names the period in the totals: "2026" or "all time".
-	Period  string
-	AllTime bool
-	Picker  []periodLink
-	Chart   []barPair
+	// Period is the period the page shows, and Picker lists each period it
+	// can show.
+	Period period
+	Picker []period
+	Chart  []barPair
 }
 
-// periodLink is one period in the picker, with the address that shows it.
-type periodLink struct {
-	Label, Path string
-	Shown       bool
+// period is a stretch of time Money shows: one calendar year, or all time.
+// yearPeriod and allTime set each way the two differ, so the page needn't
+// ask which one it has.
+type period struct {
+	// Link names the period in the picker, and Path is its address.
+	Link, Path string
+	// Name names the period in the totals: "2026" or "all time".
+	Name string
+	// ChartHeading heads the chart, and Empty replaces the chart and the
+	// table when the period has no jobs.
+	ChartHeading, Empty string
+	// labelLayout and nameLayout are the time layouts of the text under each
+	// pair of bars and of the month or year in the pair's name.
+	labelLayout, nameLayout string
+}
+
+// yearPeriod is the calendar year, with a pair of bars for each month.
+func yearPeriod(year int) period {
+	y := strconv.Itoa(year)
+	return period{
+		Link: y, Path: moneyPath + "?year=" + y, Name: y,
+		ChartHeading: "By month", Empty: "No jobs in " + y + ".",
+		labelLayout: "Jan", nameLayout: "Jan 2006",
+	}
+}
+
+// allTime is every job, with a pair of bars for each year.
+var allTime = period{
+	Link: "All time", Path: moneyPath + "?year=all", Name: "all time",
+	ChartHeading: "By year", Empty: "No jobs yet.",
+	labelLayout: "2006", nameLayout: "2006",
 }
 
 // parseYear reads a year in Money's address only as the picker writes it, as
@@ -129,14 +156,17 @@ func (s *Server) moneyPage(w http.ResponseWriter, r *http.Request) {
 		q = strconv.Itoa(thisYear)
 	}
 	year, isYear := parseYear(q)
+	var spans []records.Span
 	var err error
 	switch {
 	case q == "all":
-		page.AllTime, page.Period = true, "all time"
+		page.Period = allTime
 		page.Money, err = s.records.MoneyAllTime(r.Context())
+		spans = yearSpans(page.Spans, thisYear)
 	case isYear:
-		page.Period = strconv.Itoa(year)
+		page.Period = yearPeriod(year)
 		page.Money, err = s.records.MoneyIn(r.Context(), year)
+		spans = page.Spans
 	default:
 		http.NotFound(w, r)
 		return
@@ -145,18 +175,14 @@ func (s *Server) moneyPage(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	// The picker lists this year and every year that has a job, newest first.
+	// The picker lists this year and every year that has a job, newest first,
+	// then all time.
 	years := slices.Concat(page.YearsWithJobs, []int{thisYear})
 	slices.Sort(years)
-	years = slices.Compact(years)
-	for _, y := range slices.Backward(years) {
-		page.Picker = append(page.Picker, periodLink{Label: strconv.Itoa(y), Path: fmt.Sprintf("%s?year=%d", moneyPath, y), Shown: !page.AllTime && y == year})
+	for _, y := range slices.Backward(slices.Compact(years)) {
+		page.Picker = append(page.Picker, yearPeriod(y))
 	}
-	page.Picker = append(page.Picker, periodLink{Label: "All time", Path: moneyPath + "?year=all", Shown: page.AllTime})
-	if page.AllTime {
-		page.Chart = drawChart(yearSpans(page.Spans, thisYear), "2006", "2006")
-	} else {
-		page.Chart = drawChart(page.Spans, "Jan", "Jan 2006")
-	}
+	page.Picker = append(page.Picker, allTime)
+	page.Chart = drawChart(spans, page.Period.labelLayout, page.Period.nameLayout)
 	s.render(w, r, http.StatusOK, "money", page)
 }

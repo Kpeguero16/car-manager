@@ -4,16 +4,16 @@
 <main class="body money-tab" aria-label="{{.Tab.Name}}">
   <nav class="period" aria-label="Period">
     {{- range .Picker}}
-    <a href="{{.Path}}"{{if .Shown}} aria-current="page"{{end}}>{{.Label}}</a>
+    <a href="{{.Path}}"{{if eq .Path $.Period.Path}} aria-current="page"{{end}}>{{.Link}}</a>
     {{- end}}
   </nav>
   <dl class="tiles">
-    <div class="tile"><dt>Charged, {{.Period}}</dt><dd class="num">{{.Charged}}</dd></div>
-    <div class="tile"><dt>Spent on parts, {{.Period}}</dt><dd class="num">{{.Spent}}</dd></div>
-    <div class="tile"><dt>Profit, {{.Period}}</dt><dd class="num">{{.Profit.Signed}}</dd></div>
+    <div class="tile"><dt>Charged, {{.Period.Name}}</dt><dd class="num">{{.Charged}}</dd></div>
+    <div class="tile"><dt>Spent on parts, {{.Period.Name}}</dt><dd class="num">{{.Spent}}</dd></div>
+    <div class="tile"><dt>Profit, {{.Period.Name}}</dt><dd class="num">{{.Profit.Signed}}</dd></div>
   </dl>
   {{- if .Jobs}}
-  <h2 class="mhead">{{if .AllTime}}By year{{else}}By month{{end}}</h2>
+  <h2 class="mhead">{{.Period.ChartHeading}}</h2>
   <p class="legend"><span><i class="charged"></i>Charged</span><span><i class="spent"></i>Spent</span></p>
   {{- /* Each pair is drawn 34 by 146 pixels: two bars 16 wide with a gap of
          2, and the tallest bar as high as the drawing. */}}
@@ -35,7 +35,7 @@
     </tbody>
   </table>
   {{- else}}
-  <p class="empty dim">{{if .AllTime}}No jobs yet.{{else}}No jobs in {{.Period}}.{{end}}</p>
+  <p class="empty dim">{{.Period.Empty}}</p>
   {{- end}}
 </main>
 {{end}}
