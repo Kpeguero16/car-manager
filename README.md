@@ -4,7 +4,7 @@
 
 A small, self-hosted app for one mechanic who works on customers' cars. He logs each job, sees what he spent against what he charged, and prints a car's service history.
 
-The design is settled and there is a [clickable prototype](https://khalilpeguero.me/car-manager/). The real app is being built. So far it has the setup screen, sign-in, the vehicle list (where the mechanic adds, edits, finds, archives and deletes vehicles), logging, editing and deleting a job, "All jobs", and the Settings tab. The Prices tab has the price list, where he adds, changes and removes services. Money and Export are empty.
+The design is settled and there is a [clickable prototype](https://khalilpeguero.me/car-manager/). The real app is being built. So far it has the setup screen, sign-in, the vehicle list (where the mechanic adds, edits, finds, archives and deletes vehicles), logging, editing and deleting a job, "All jobs", and the Settings tab. The Prices tab has the price list, where he adds, changes and removes services. Money shows charged, spent and profit for a year or for all time, by month and by vehicle. Export is empty.
 
 ![The job form above a car's service history](docs/screenshots/cars-and-jobs.png)
 
