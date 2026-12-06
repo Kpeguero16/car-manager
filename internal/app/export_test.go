@@ -242,12 +242,13 @@ func TestMyRecordsAddsSpentChargedAndProfitAndATotal(t *testing.T) {
 }
 
 // followLink follows the first button, job row link or "← Back" on p whose
-// text is label, and fails the test when p has none. The tabs don't count.
-func followLink(t *testing.T, b *apptest.Browser, p apptest.Page, label string) apptest.Page {
+// text is label and whose address ends with end, and fails the test when p
+// has none. An empty end matches every address. The tabs don't count.
+func followLink(t *testing.T, b *apptest.Browser, p apptest.Page, label, end string) apptest.Page {
 	t.Helper()
-	m := regexp.MustCompile(`<a class="(?:btn|act|back)"[^>]*href="([^"]*)"[^>]*>` + regexp.QuoteMeta(label) + `</a>`).FindStringSubmatch(p.Body)
+	m := regexp.MustCompile(`<a class="(?:btn|act|back)"[^>]*href="([^"]*` + regexp.QuoteMeta(end) + `)"[^>]*>` + regexp.QuoteMeta(label) + `</a>`).FindStringSubmatch(p.Body)
 	if m == nil {
-		t.Fatalf("%s has no %q link", p.Path, label)
+		t.Fatalf("%s has no %q link to an address ending with %q", p.Path, label, end)
 	}
 	return b.Get(html.UnescapeString(m[1]))
 }
@@ -259,7 +260,7 @@ func TestExportOnAVehicleOpensItsPrintoutsArchivedIncluded(t *testing.T) {
 	logJob(t, b, f150Page, job{date: "2026-10-02", services: []string{"Inspection"}, spent: "12", charged: "60"})
 	archive(t, b, f150Page)
 
-	p := followLink(t, b, b.Get(f150Page), "Export")
+	p := followLink(t, b, b.Get(f150Page), "Export", "")
 	if got := exportVehicles(t, p); !strings.Contains(got, "Ford F-150 (archived) *") {
 		t.Errorf("Export on the archived F-150 opens the picker on %q", got)
 	}
@@ -272,21 +273,10 @@ func TestExportOnAVehicleOpensItsPrintoutsArchivedIncluded(t *testing.T) {
 	})
 }
 
-// openCustomerReceipt follows "Customer receipt" on the row of the job with the
-// given number on p.
-func openCustomerReceipt(t *testing.T, b *apptest.Browser, p apptest.Page, number string) apptest.Page {
-	t.Helper()
-	m := regexp.MustCompile(`<a class="act" href="([^"]*/jobs/` + number + `/customer-receipt)">Customer receipt</a>`).FindStringSubmatch(p.Body)
-	if m == nil {
-		t.Fatalf("job %s's row on %s has no \"Customer receipt\"", number, p.Path)
-	}
-	return b.Get(html.UnescapeString(m[1]))
-}
-
 func TestACustomerReceiptShowsTheWorkAndTheTotalPaid(t *testing.T) {
 	_, b, accordPage := accordWithJobs(t)
 
-	p := openCustomerReceipt(t, b, b.Get(accordPage), "1002")
+	p := followLink(t, b, b.Get(accordPage), "Customer receipt", "/jobs/1002/customer-receipt")
 	p.Shows(t, "← Back", "For Marcus Bell. Shows the total paid, never what you spent.", "Print / Save PDF")
 	if !strings.Contains(p.Body, `<a class="srow on" href="`+accordPage+`" aria-current="page"`) {
 		t.Errorf("the vehicle list beside the customer receipt does not show the Accord picked")
@@ -307,11 +297,11 @@ func TestACustomerReceiptShowsTheWorkAndTheTotalPaid(t *testing.T) {
 	}
 	showsNoSpentOrProfit(t, p)
 	p.Lacks(t, "$333.33", "+$444.44", "Owner")
-	if back := followLink(t, b, p, "← Back"); back.Path != accordPage {
+	if back := followLink(t, b, p, "← Back", ""); back.Path != accordPage {
 		t.Errorf("← Back leads to %s, want %s", back.Path, accordPage)
 	}
 
-	got = sheetText(t, openCustomerReceipt(t, b, b.Get(accordPage), "1001"))
+	got = sheetText(t, followLink(t, b, b.Get(accordPage), "Customer receipt", "/jobs/1001/customer-receipt"))
 	if !strings.Contains(got, "Odometer 86,900 mi") {
 		t.Errorf("the customer receipt for job 1001 lacks its odometer:\n%s", got)
 	}
@@ -327,11 +317,11 @@ func TestEveryJobRowOpensItsCustomerReceiptArchivedIncluded(t *testing.T) {
 			archive(t, b, f150Page)
 		}
 		for _, from := range []string{f150Page, "/vehicles"} {
-			p := openCustomerReceipt(t, b, b.Get(from), "1001")
+			p := followLink(t, b, b.Get(from), "Customer receipt", "/jobs/1001/customer-receipt")
 			if got := sheetText(t, p); !strings.Contains(got, "Customer Dee Rowan Vehicle Ford F-150 Odometer —") || strings.Contains(got, "Plate") {
 				t.Errorf("the customer receipt opened from %s (archived %v) reads:\n%s", from, archived, got)
 			}
-			if back := followLink(t, b, p, "← Back"); back.Path != from {
+			if back := followLink(t, b, p, "← Back", ""); back.Path != from {
 				t.Errorf("← Back on the customer receipt opened from %s leads to %s", from, back.Path)
 			}
 		}
