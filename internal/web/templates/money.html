@@ -1,0 +1,26 @@
+{{define "main"}}
+<main class="body money-tab" aria-label="{{.Tab.Name}}">
+  <nav class="period" aria-label="Period">
+    {{- range .Picker}}
+    <a href="{{.Path}}"{{if .Shown}} aria-current="page"{{end}}>{{.Label}}</a>
+    {{- end}}
+  </nav>
+  <dl class="tiles">
+    <div class="tile"><dt>Charged, {{.Period}}</dt><dd class="num">{{.Charged}}</dd></div>
+    <div class="tile"><dt>Spent on parts, {{.Period}}</dt><dd class="num">{{.Spent}}</dd></div>
+    <div class="tile"><dt>Profit, {{.Period}}</dt><dd class="num">{{.Profit.Signed}}</dd></div>
+  </dl>
+  <h2 class="mhead">By month</h2>
+  <p class="legend"><span><i class="charged"></i>Charged</span><span><i class="spent"></i>Spent</span></p>
+  {{- /* Each pair is drawn 34 by 146 pixels: two bars 16 wide with a gap of
+         2, and the tallest bar as high as the drawing. */}}
+  <ol class="chart">
+    {{- range .Chart}}
+    <li>
+      <svg role="img" aria-label="{{.Name}}" viewBox="0 0 34 146" width="34" height="146"><title>{{.Name}}</title><rect class="charged" x="0" y="{{.Charged.Y}}" width="16" height="{{.Charged.Height}}"/><rect class="spent" x="18" y="{{.Spent.Y}}" width="16" height="{{.Spent.Height}}"/></svg>
+      <b>{{.Label}}</b> <span class="dim num">{{.Profit.Signed}}</span>
+    </li>
+    {{- end}}
+  </ol>
+</main>
+{{end}}
