@@ -241,11 +241,11 @@ func TestMyRecordsAddsSpentChargedAndProfitAndATotal(t *testing.T) {
 	})
 }
 
-// followLink follows the first button or job row link on p whose text is
-// label, and fails the test when p has none. The tabs don't count.
+// followLink follows the first button, job row link or "← Back" on p whose
+// text is label, and fails the test when p has none. The tabs don't count.
 func followLink(t *testing.T, b *apptest.Browser, p apptest.Page, label string) apptest.Page {
 	t.Helper()
-	m := regexp.MustCompile(`<a class="(?:btn|act)"[^>]*href="([^"]*)"[^>]*>` + regexp.QuoteMeta(label) + `</a>`).FindStringSubmatch(p.Body)
+	m := regexp.MustCompile(`<a class="(?:btn|act|back)"[^>]*href="([^"]*)"[^>]*>` + regexp.QuoteMeta(label) + `</a>`).FindStringSubmatch(p.Body)
 	if m == nil {
 		t.Fatalf("%s has no %q link", p.Path, label)
 	}
@@ -270,4 +270,76 @@ func TestExportOnAVehicleOpensItsPrintoutsArchivedIncluded(t *testing.T) {
 		"Oct 2, 2026 | — | Inspection | $12.00 | $60.00 | +$48.00",
 		"Total | $12.00 | $60.00 | +$48.00",
 	})
+}
+
+// openReceipt follows "Customer receipt" on the row of the job with the
+// given number on p.
+func openReceipt(t *testing.T, b *apptest.Browser, p apptest.Page, number string) apptest.Page {
+	t.Helper()
+	m := regexp.MustCompile(`<a class="act" href="([^"]*/jobs/` + number + `/receipt)">Customer receipt</a>`).FindStringSubmatch(p.Body)
+	if m == nil {
+		t.Fatalf("job %s's row on %s has no \"Customer receipt\"", number, p.Path)
+	}
+	return b.Get(html.UnescapeString(m[1]))
+}
+
+func TestACustomerReceiptShowsTheWorkAndTheTotalPaid(t *testing.T) {
+	_, b, accordPage := accordWithJobs(t)
+
+	p := openReceipt(t, b, b.Get(accordPage), "1002")
+	p.Shows(t, "← Back", "For Marcus Bell. Shows the total paid, never what you spent.", "Print / Save PDF")
+	if !strings.Contains(p.Body, `<a class="srow on" href="`+accordPage+`" aria-current="page"`) {
+		t.Errorf("the vehicle list beside the receipt does not show the Accord picked")
+	}
+	got := sheetText(t, p)
+	for _, w := range []string{
+		"Receipt Main Street Garage", "No. 1002 Nov 17, 2026",
+		"Customer Marcus Bell", "Vehicle 2014 Honda Accord", "Plate KLM-4821", "Odometer —",
+		"Work performed",
+	} {
+		if !strings.Contains(got, w) {
+			t.Errorf("the customer receipt lacks %q:\n%s", w, got)
+		}
+	}
+	sameLines(t, "the customer receipt's lines", sheetRows(t, p), []string{"Brake pads", "Rotors", note, "Total paid | $777.77"})
+	if !strings.HasSuffix(got, "Thank you.") {
+		t.Errorf("the customer receipt does not end with \"Thank you.\":\n%s", got)
+	}
+	showsNoSpentOrProfit(t, p)
+	p.Lacks(t, "$333.33", "+$444.44", "Owner")
+	if back := followLink(t, b, p, "← Back"); back.Path != accordPage {
+		t.Errorf("← Back leads to %s, want %s", back.Path, accordPage)
+	}
+
+	got = sheetText(t, openReceipt(t, b, b.Get(accordPage), "1001"))
+	if !strings.Contains(got, "Odometer 86,900 mi") {
+		t.Errorf("the receipt for job 1001 lacks its odometer:\n%s", got)
+	}
+}
+
+func TestEveryJobRowOpensItsCustomerReceiptArchivedIncluded(t *testing.T) {
+	_, b := setUp(t)
+	f150Page := addVehicle(t, b, f150).Path
+	logJob(t, b, f150Page, job{date: "2026-10-02", services: []string{"Inspection"}, spent: "12", charged: "60"})
+
+	for _, archived := range []bool{false, true} {
+		if archived {
+			archive(t, b, f150Page)
+		}
+		for _, from := range []string{f150Page, "/vehicles"} {
+			p := openReceipt(t, b, b.Get(from), "1001")
+			if got := sheetText(t, p); !strings.Contains(got, "Customer Dee Rowan Vehicle Ford F-150 Odometer —") || strings.Contains(got, "Plate") {
+				t.Errorf("the receipt opened from %s (archived %v) reads:\n%s", from, archived, got)
+			}
+			if back := followLink(t, b, p, "← Back"); back.Path != from {
+				t.Errorf("← Back on the receipt opened from %s leads to %s", from, back.Path)
+			}
+		}
+	}
+
+	for _, missing := range []string{"/jobs/999/receipt", "/vehicles/999/jobs/1001/receipt", "/vehicles/" + idOf(f150Page) + "/jobs/abc/receipt"} {
+		if p := b.Follow(missing); p.Status != http.StatusNotFound {
+			t.Errorf("%s got status %d, want 404", missing, p.Status)
+		}
+	}
 }

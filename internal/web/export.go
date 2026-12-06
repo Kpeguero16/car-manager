@@ -17,14 +17,29 @@ const exportPath = "/export"
 // the Export tab. Any other value picks the service history.
 const myRecords = "my-records"
 
-// addExport parses the Export tab's page and adds its route.
+// addExport parses the pages of the three printouts and adds their routes:
+// the Export tab, and "Customer receipt" on each job row. Like "Edit" and
+// "Delete", a receipt has an address on the vehicle's page and one on "All
+// jobs".
 func (s *Server) addExport() error {
-	t, err := template.ParseFS(templateFiles, "templates/layout.html", "templates/shell.html", "templates/print.html", "templates/export.html")
-	if err != nil {
-		return err
+	for name, files := range map[string][]string{
+		"export":  {"shell", "print", "export"},
+		"receipt": {"shell", "vehiclelist", "print", "receipt"},
+	} {
+		paths := []string{"templates/layout.html"}
+		for _, f := range files {
+			paths = append(paths, "templates/"+f+".html")
+		}
+		t, err := template.ParseFS(templateFiles, paths...)
+		if err != nil {
+			return err
+		}
+		s.pages[name] = t
 	}
-	s.pages["export"] = t
 	s.mux.Handle("GET "+exportPath, s.signedIn(http.HandlerFunc(s.exportPage)))
+	for _, path := range []string{"/vehicles/{id}/jobs/{number}", "/jobs/{number}"} {
+		s.mux.Handle("GET "+path+"/receipt", s.signedIn(http.HandlerFunc(s.receiptPage)))
+	}
 	return nil
 }
 
@@ -143,4 +158,34 @@ func exportVehicle(customers []records.Customer, picked string) (records.Vehicle
 		return firstShown, true
 	}
 	return first, true
+}
+
+// receiptPage is a job's customer receipt, beside the vehicle list on the
+// "Vehicles & jobs" tab. Back is the page the job's row is on, and By is the
+// name on printouts.
+type receiptPage struct {
+	shellPage
+	vehicleList
+	Back string
+	By   string
+	Job  records.VehicleJob
+}
+
+// receiptPage shows the customer receipt for the job opened from its row.
+// It works for a job on an archived vehicle too.
+func (s *Server) receiptPage(w http.ResponseWriter, r *http.Request) {
+	j, ok := s.pickedJob(w, r)
+	if !ok {
+		return
+	}
+	by, err := s.signin.PrintoutName(r.Context())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	list, ok := s.vehicleList(w, r, j.scope.vehicle, j.scope.everyVehicle())
+	if !ok {
+		return
+	}
+	s.render(w, r, http.StatusOK, "receipt", receiptPage{shellPage: vehiclesTab, vehicleList: list, Back: j.scope.back(), By: by, Job: j.VehicleJob})
 }

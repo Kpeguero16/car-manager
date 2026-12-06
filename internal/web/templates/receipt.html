@@ -1,0 +1,34 @@
+{{/* A job's customer receipt, beside the vehicle list. It shows what the
+     customer paid and never what the mechanic spent. */}}
+{{define "pane"}}
+    <div class="printout">
+      <div class="rbar">
+        <a class="back" href="{{.Back}}">← Back</a>
+        <span class="grow"></span>
+        <span class="dim">For {{.Job.Vehicle.Customer}}. Shows the total paid, never what you spent.</span>
+        {{template "printbutton"}}
+      </div>
+      {{- with .Job}}
+      <article class="sheet rcpt">
+        <header class="sheet-h">
+          <div><p class="sheet-t">Receipt</p><h2 class="sheet-s">{{$.By}}</h2></div>
+          <p class="sheet-m">No. {{.Number}}<br>{{.Date.Format "Jan 2, 2006"}}</p>
+        </header>
+        <p class="sheet-info"><span>Customer <b>{{.Vehicle.Customer}}</b></span> <span>Vehicle <b>{{.Vehicle.Name}}</b></span>{{with .Vehicle.Plate}} <span>Plate <b>{{.}}</b></span>{{end}} <span>Odometer <b>{{if .Odometer.Known}}{{.Odometer}} mi{{else}}—{{end}}</b></span></p>
+        <table>
+          <thead><tr><th colspan="2">Work performed</th></tr></thead>
+          <tbody>
+            {{- range .Services}}
+            <tr><td colspan="2">{{.}}</td></tr>
+            {{- end}}
+            {{- with .Note}}
+            <tr><td colspan="2" class="sheet-n">{{.}}</td></tr>
+            {{- end}}
+          </tbody>
+          <tfoot><tr><td>Total paid</td><td class="r num">{{.Charged}}</td></tr></tfoot>
+        </table>
+        <p class="sheet-f">Thank you.</p>
+      </article>
+      {{- end}}
+    </div>
+{{- end}}
