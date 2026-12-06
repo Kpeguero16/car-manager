@@ -13,7 +13,7 @@
         <h3 class="sgrp">{{.Name}}</h3>
         {{- range .Vehicles}}
         <a class="srow{{if eq .ID $.On}} on{{end}}" href="/vehicles/{{.ID}}"{{if eq .ID $.On}} aria-current="page"{{end}} data-find="{{.Name}} {{.Customer}} {{.Plate}}"
-          {{- if .Archived}} data-archived{{if not $.ShowArchived}} hidden{{end}}{{end}}>{{.Name}}{{if .Archived}} <span class="tag">archived</span>{{end}}</a>
+          {{- if .Archived}} data-archived{{if not $.ShowArchived}} hidden{{end}}{{end}}>{{.Name}}{{if index $.Due .ID}} <span class="tag">due</span>{{end}}{{if .Archived}} <span class="tag">archived</span>{{end}}</a>
         {{- end}}
       </section>
       {{- end}}

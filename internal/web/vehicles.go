@@ -68,6 +68,8 @@ type vehicleList struct {
 	// of the vehicle whose row is on, or 0 when no row is.
 	AllOn bool
 	On    int64
+	// Due is what each vehicle is due for, by vehicle ID.
+	Due map[int64][]records.Due
 }
 
 // vehicleList loads the vehicle list with picked's row on, or with the "All
@@ -85,7 +87,12 @@ func (s *Server) vehicleList(w http.ResponseWriter, r *http.Request, picked reco
 		s.fail(w, r, err)
 		return vehicleList{}, false
 	}
-	list := vehicleList{Customers: customers, JobCount: count, ShowArchived: picked.Archived, AllOn: allJobs, On: picked.ID}
+	due, err := s.records.Due(r.Context(), s.clock.Now())
+	if err != nil {
+		s.fail(w, r, err)
+		return vehicleList{}, false
+	}
+	list := vehicleList{Customers: customers, JobCount: count, ShowArchived: picked.Archived, AllOn: allJobs, On: picked.ID, Due: due}
 	for _, c := range customers {
 		for _, v := range c.Vehicles {
 			list.AnyArchived = list.AnyArchived || v.Archived

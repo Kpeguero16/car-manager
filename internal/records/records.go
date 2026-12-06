@@ -66,6 +66,9 @@ var upgrades = []string{
 	`ALTER TABLE services ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0 CHECK (hidden IN (0, 1));`,
 	// An archived vehicle leaves the vehicle list and takes no new jobs.
 	`ALTER TABLE vehicles ADD COLUMN archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1));`,
+	// A service's reminder in months, or NULL for none. A vehicle that had
+	// the service is due once that long has passed.
+	`ALTER TABLE services ADD COLUMN reminder_months INTEGER CHECK (reminder_months > 0);`,
 }
 
 // Setting keys.

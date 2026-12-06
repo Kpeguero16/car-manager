@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -13,15 +14,24 @@ var ErrNoService = errors.New("records: no such service")
 
 // TypedService is a row of the Prices tab as the mechanic filled it in.
 type TypedService struct {
-	Name    string
-	Charges string
-	Parts   string
+	Name     string
+	Charges  string
+	Parts    string
+	Reminder string
+}
+
+// ListedService is a service on the price list with its reminder.
+type ListedService struct {
+	Service
+	// Reminder is the number of months after which a vehicle that had the
+	// service is due, or 0 for none.
+	Reminder int
 }
 
 // checkService reads the typed service. It returns a *Problem for the first
 // mistake it finds, in the row's order.
-func checkService(typed TypedService) (Service, error) {
-	var s Service
+func checkService(typed TypedService) (ListedService, error) {
+	var s ListedService
 	var err error
 	s.Name = strings.Join(strings.Fields(typed.Name), " ")
 	if s.Name == "" {
@@ -32,6 +42,12 @@ func checkService(typed TypedService) (Service, error) {
 	}
 	if s.Parts, err = parseAmount("the parts usually cost", typed.Parts); err != nil {
 		return s, err
+	}
+	if months := strings.TrimSpace(typed.Reminder); months != "" {
+		s.Reminder, err = strconv.Atoi(months)
+		if err != nil || s.Reminder < 1 || s.Reminder > 999 {
+			return s, &Problem{"Type the reminder as a whole number of months from 1 to 999, like 6, or leave it blank."}
+		}
 	}
 	return s, nil
 }
@@ -51,8 +67,8 @@ func sameName(ctx context.Context, tx *sql.Tx, name string, except int64) (s Ser
 
 // AddService puts a new service on the price list and returns its ID. When
 // the name is a removed service's, that service comes back with its old
-// amounts, and back is true. It returns a *Problem for a mistake in the row
-// or a name already on the list, capital letters ignored.
+// amounts and reminder, and back is true. It returns a *Problem for a
+// mistake in the row or a name already on the list, capital letters ignored.
 func (r *Records) AddService(ctx context.Context, typed TypedService) (id int64, back bool, err error) {
 	s, err := checkService(typed)
 	if err != nil {
@@ -66,7 +82,7 @@ func (r *Records) AddService(ctx context.Context, typed TypedService) (id int64,
 	return id, back, err
 }
 
-func (r *Records) addService(ctx context.Context, s Service) (int64, bool, error) {
+func (r *Records) addService(ctx context.Context, s ListedService) (int64, bool, error) {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, false, err
@@ -89,9 +105,9 @@ func (r *Records) addService(ctx context.Context, s Service) (int64, bool, error
 	// conflict here is the same mistake.
 	var id int64
 	err = tx.QueryRowContext(ctx,
-		`INSERT INTO services (name, charges_cents, parts_cents) VALUES (?, ?, ?)
+		`INSERT INTO services (name, charges_cents, parts_cents, reminder_months) VALUES (?, ?, ?, ?)
 		ON CONFLICT (name COLLATE NOCASE) DO NOTHING RETURNING id`,
-		s.Name, s.Charges, s.Parts).Scan(&id)
+		s.Name, s.Charges, s.Parts, reminderColumn(s.Reminder)).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, false, &Problem{s.Name + " is already on the price list."}
 	}
@@ -101,10 +117,10 @@ func (r *Records) addService(ctx context.Context, s Service) (int64, bool, error
 	return id, false, tx.Commit()
 }
 
-// EditService replaces the name and amounts of the service with the given
-// ID. Jobs show the new name, and keep the amounts they were saved with. It
-// returns a *Problem as AddService does, and ErrNoService when there is no
-// such service on the price list.
+// EditService replaces the name, amounts and reminder of the service with the
+// given ID. Jobs show the new name, and keep the amounts they were saved
+// with. It returns a *Problem as AddService does, and ErrNoService when there
+// is no such service on the price list.
 func (r *Records) EditService(ctx context.Context, id int64, typed TypedService) error {
 	s, err := checkService(typed)
 	if err != nil {
@@ -118,7 +134,7 @@ func (r *Records) EditService(ctx context.Context, id int64, typed TypedService)
 	return err
 }
 
-func (r *Records) editService(ctx context.Context, id int64, s Service) error {
+func (r *Records) editService(ctx context.Context, id int64, s ListedService) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -137,10 +153,48 @@ func (r *Records) editService(ctx context.Context, id int64, s Service) error {
 	if ok {
 		return &Problem{"You removed a service called " + old.Name + ". Add it as a new service to bring it back."}
 	}
-	if _, err := tx.ExecContext(ctx, "UPDATE services SET name = ?, charges_cents = ?, parts_cents = ? WHERE id = ?", s.Name, s.Charges, s.Parts, id); err != nil {
+	if _, err := tx.ExecContext(ctx, "UPDATE services SET name = ?, charges_cents = ?, parts_cents = ?, reminder_months = ? WHERE id = ?",
+		s.Name, s.Charges, s.Parts, reminderColumn(s.Reminder), id); err != nil {
 		return err
 	}
 	return tx.Commit()
+}
+
+// reminderColumn is the reminder_months column's value: NULL for no
+// reminder.
+func reminderColumn(months int) any {
+	if months == 0 {
+		return nil
+	}
+	return months
+}
+
+// PriceList returns the services on the price list with their reminders, in
+// alphabetical order. Removed services are left out.
+func (r *Records) PriceList(ctx context.Context) ([]ListedService, error) {
+	list, err := r.priceList(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("records: read the price list: %w", err)
+	}
+	return list, nil
+}
+
+func (r *Records) priceList(ctx context.Context) ([]ListedService, error) {
+	rows, err := r.db.QueryContext(ctx,
+		"SELECT id, name, charges_cents, parts_cents, COALESCE(reminder_months, 0) FROM services WHERE hidden = 0 ORDER BY name COLLATE NOCASE, id")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var list []ListedService
+	for rows.Next() {
+		var s ListedService
+		if err := rows.Scan(&s.ID, &s.Name, &s.Charges, &s.Parts, &s.Reminder); err != nil {
+			return nil, err
+		}
+		list = append(list, s)
+	}
+	return list, rows.Err()
 }
 
 // listed returns ErrNoService unless the service with the given ID is on the
