@@ -113,13 +113,13 @@ func yearSpans(spans []records.Span, thisYear int) []records.Span {
 	return laid
 }
 
-// drawChart scales the bars to the largest amount on the chart. label is the
-// layout of the text under a pair, and name the layout of the period in its
-// name.
-func drawChart(bars []records.Span, label, name string) []barPair {
+// drawChart draws a pair of bars for each span, scaled to the largest amount
+// on the chart. labelLayout is the time layout of the text under a pair, and
+// nameLayout the time layout of the month or year in its name.
+func drawChart(spans []records.Span, labelLayout, nameLayout string) []barPair {
 	var top records.Cents
-	for _, b := range bars {
-		top = max(top, b.Charged, b.Spent)
+	for _, sp := range spans {
+		top = max(top, sp.Charged, sp.Spent)
 	}
 	scale := func(c records.Cents) bar {
 		if top == 0 {
@@ -128,14 +128,14 @@ func drawChart(bars []records.Span, label, name string) []barPair {
 		h := int((c*chartHeight + top/2) / top)
 		return bar{Y: chartHeight - h, Height: h}
 	}
-	pairs := make([]barPair, len(bars))
-	for i, b := range bars {
+	pairs := make([]barPair, len(spans))
+	for i, sp := range spans {
 		pairs[i] = barPair{
-			Name:    fmt.Sprintf("%s: charged %s, spent %s", b.Start.Format(name), b.Charged, b.Spent),
-			Label:   b.Start.Format(label),
-			Profit:  b.Profit(),
-			Charged: scale(b.Charged),
-			Spent:   scale(b.Spent),
+			Name:    fmt.Sprintf("%s: charged %s, spent %s", sp.Start.Format(nameLayout), sp.Charged, sp.Spent),
+			Label:   sp.Start.Format(labelLayout),
+			Profit:  sp.Profit(),
+			Charged: scale(sp.Charged),
+			Spent:   scale(sp.Spent),
 		}
 	}
 	return pairs

@@ -13,7 +13,7 @@
     <div class="tile"><dt>Profit, {{.Period.Name}}</dt><dd class="num">{{.Profit.Signed}}</dd></div>
   </dl>
   {{- if .Jobs}}
-  <h2 class="mhead">{{.Period.ChartHeading}}</h2>
+  <h2>{{.Period.ChartHeading}}</h2>
   <p class="legend"><span><i class="charged"></i>Charged</span><span><i class="spent"></i>Spent</span></p>
   {{- /* Each pair is drawn 34 by 146 pixels: two bars 16 wide with a gap of
          2, and the tallest bar as high as the drawing. */}}
@@ -25,7 +25,7 @@
     </li>
     {{- end}}
   </ol>
-  <h2 class="mhead">By vehicle</h2>
+  <h2>By vehicle</h2>
   <table class="money">
     <thead><tr><th>Vehicle</th><th class="r">Jobs</th><th class="r">Spent</th><th class="r">Charged</th><th class="r">Profit</th></tr></thead>
     <tbody>

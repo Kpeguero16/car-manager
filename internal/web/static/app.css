@@ -234,7 +234,7 @@ table.prices { width: 100%; max-width: 820px; border-collapse: collapse; }
 .tile { border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; }
 .tile dt { font-size: 12px; color: var(--muted-foreground); }
 .tile dd { margin: 0; font-size: 20px; font-weight: 650; }
-.mhead { font-size: 12px; font-weight: 600; color: var(--muted-foreground); text-transform: uppercase; letter-spacing: .04em; margin: 18px 0 6px; }
+.money-tab h2 { font-size: 12px; font-weight: 600; color: var(--muted-foreground); text-transform: uppercase; letter-spacing: .04em; margin: 18px 0 6px; }
 .legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted-foreground); margin: 0 0 8px; }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
 .legend i.charged { background: var(--charged); }
