@@ -669,9 +669,12 @@ func TestShowArchivedInABrowser(t *testing.T) {
 }
 
 // TestEachPrintoutPrintsOnlyItsSheetInBlackOnWhite opens each printout in
-// headless Chrome with the computer set to dark. "Print / Save PDF" opens the
-// print dialog, printing shows only the sheet, in black on white, and Chrome
-// saves it as a PDF that holds the whole sheet and nothing else.
+// headless Chrome the way the mechanic does, with the computer set to dark:
+// "Export" on a vehicle's page, the "Vehicle" picker and "My records" on the
+// Export tab, and "Customer receipt" on a job row. The sheet follows the
+// picker. "Print / Save PDF" opens the print dialog, printing shows only the
+// sheet, in black on white, and Chrome saves it as a PDF that holds the
+// whole sheet and nothing else.
 func TestEachPrintoutPrintsOnlyItsSheetInBlackOnWhite(t *testing.T) {
 	ctx := newChrome(t)
 	a, b := setUp(t)
@@ -682,6 +685,7 @@ func TestEachPrintoutPrintsOnlyItsSheetInBlackOnWhite(t *testing.T) {
 		date := time.Date(2026, time.January, 1+5*i, 0, 0, 0, 0, time.UTC).Format("2006-01-02")
 		logJob(t, b, accordPage, job{date: date, services: []string{"Oil change"}, odometer: strconv.Itoa(80000 + 500*i), spent: "12.34", charged: "45"})
 	}
+	tacomaPage := addVehicle(t, b, tacoma).Path
 
 	if err := chromedp.Do(ctx,
 		chromedp.Navigate(a.URL+"/signin"),
@@ -692,41 +696,92 @@ func TestEachPrintoutPrintsOnlyItsSheetInBlackOnWhite(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	do := func(t *testing.T, steps ...chromedp.Action[chromedp.Void]) {
+		t.Helper()
+		if err := chromedp.Do(ctx, steps...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(t *testing.T, script string) string {
+		t.Helper()
+		v, err := chromedp.Run(ctx, chromedp.Evaluate[string](script))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	// next does step, which leads to another page, and waits for that
+	// page's printout. It returns the printout's title and the name under
+	// it.
+	next := func(t *testing.T, step string, action chromedp.Action[chromedp.Void]) string {
+		t.Helper()
+		do(t, chromedp.Evaluate[chromedp.Void](`document.body.dataset.before = ""`), action)
+		wait, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		if err := chromedp.Do(wait, chromedp.WaitVisible(chromedp.CSS(`body:not([data-before]) .sheet`))); err != nil {
+			t.Fatalf("%s opened no printout: %v", step, err)
+		}
+		return read(t, `document.querySelector(".sheet-t").textContent + " " + document.querySelector(".sheet-s").textContent`)
+	}
+	opens := func(t *testing.T, step string, action chromedp.Action[chromedp.Void], want string) {
+		t.Helper()
+		if got := next(t, step, action); got != want {
+			t.Errorf("%s opened %q, want %q", step, got, want)
+		}
+	}
+	vehiclePage := func(t *testing.T, path string) {
+		t.Helper()
+		do(t, chromedp.Navigate(a.URL+path), chromedp.WaitVisible(chromedp.CSS(`.phead`)))
+	}
+	export := chromedp.Click(chromedp.Search(`//a[@class="btn" and .="Export"]`))
+	// pick picks the vehicle named name in the "Vehicle" picker, as
+	// choosing it from the list does.
+	pick := func(name string) chromedp.Action[chromedp.Void] {
+		return chromedp.Evaluate[chromedp.Void](`{
+			const picker = document.querySelector('select[name="vehicle"]');
+			picker.value = [...picker.options].find((o) => o.text === ` + strconv.Quote(name) + `).value;
+			picker.dispatchEvent(new Event("change", {bubbles: true}));
+		}`)
+	}
+
 	everyJob := "45 jobs, Jan 2026 to Aug 2026."
 	for _, printout := range []struct {
-		name, path string
+		name string
+		// open goes from a vehicle's page to the printout, as the mechanic
+		// does.
+		open func(t *testing.T)
 		// pdf is text the PDF holds, and secret is text it must not.
 		pdf, secret []string
 	}{
 		// The sheet's titles print in capitals.
-		{"service history", "/export?vehicle=" + idOf(accordPage),
+		{"service history", func(t *testing.T) {
+			vehiclePage(t, tacomaPage)
+			opens(t, `"Export" on the Tacoma's page`, export, "Service history 2008 Toyota Tacoma")
+			opens(t, "picking the Accord", pick("2014 Honda Accord"), "Service history 2014 Honda Accord")
+		},
 			[]string{"SERVICE HISTORY", "2014 Honda Accord", "Serviced by Main Street Garage", "Jan 1, 2026 80,000 Oil change", "Aug 9, 2026 102,000 Oil change", everyJob},
 			[]string{"$", "12.34"}},
-		{"My records", "/export?vehicle=" + idOf(accordPage) + "&printout=my-records",
+		{"My records", func(t *testing.T) {
+			vehiclePage(t, accordPage)
+			opens(t, `"Export" on the Accord's page`, export, "Service history 2014 Honda Accord")
+			opens(t, `"My records"`, chromedp.Click(chromedp.Search(`//button[.="My records"]`)), "My records, not for the customer 2014 Honda Accord")
+			// My records stays on as he picks other vehicles.
+			opens(t, "picking the Tacoma", pick("2008 Toyota Tacoma"), "My records, not for the customer 2008 Toyota Tacoma")
+			opens(t, "picking the Accord", pick("2014 Honda Accord"), "My records, not for the customer 2014 Honda Accord")
+		},
 			[]string{"MY RECORDS, NOT FOR THE CUSTOMER", "Jan 1, 2026 80,000 Oil change $12.34 $45.00 +$32.66", "Aug 9, 2026 102,000 Oil change $12.34 $45.00 +$32.66", "Total $555.30 $2,025.00 +$1,469.70", everyJob},
 			nil},
-		{"customer receipt", accordPage + "/jobs/1001/receipt",
+		{"customer receipt", func(t *testing.T) {
+			vehiclePage(t, accordPage)
+			opens(t, `"Customer receipt" on the Accord's first job`, chromedp.Click(chromedp.Search(`//tr[td[1]="Jan 1, 2026"]//a[.="Customer receipt"]`)), "Receipt Main Street Garage")
+		},
 			[]string{"RECEIPT", "Main Street Garage", "No. 1001", "Oil change", "Total paid $45.00", "Thank you."},
 			[]string{"12.34"}},
 	} {
 		t.Run(printout.name, func(t *testing.T) {
-			do := func(steps ...chromedp.Action[chromedp.Void]) {
-				t.Helper()
-				if err := chromedp.Do(ctx, steps...); err != nil {
-					t.Fatal(err)
-				}
-			}
-			read := func(script string) string {
-				t.Helper()
-				v, err := chromedp.Run(ctx, chromedp.Evaluate[string](script))
-				if err != nil {
-					t.Fatal(err)
-				}
-				return v
-			}
 			emulate := func(media string) {
 				t.Helper()
-				do(chromedp.Func(func(ctx context.Context, tg *chromedp.Target) error {
+				do(t, chromedp.Func(func(ctx context.Context, tg *chromedp.Target) error {
 					_, err := cdp.Call(ctx, tg, emulation.SetEmulatedMedia, emulation.SetEmulatedMediaParams{
 						Media:    media,
 						Features: []*emulation.MediaFeature{{Name: "prefers-color-scheme", Value: "dark"}},
@@ -736,30 +791,30 @@ func TestEachPrintoutPrintsOnlyItsSheetInBlackOnWhite(t *testing.T) {
 			}
 
 			emulate("screen")
-			do(chromedp.Navigate(a.URL+printout.path), chromedp.WaitVisible(chromedp.CSS(`#print`)))
+			printout.open(t)
 
 			// Headless Chrome shows no print dialog, so the test stands in
 			// for the one window.print opens and counts the times it opens.
-			do(chromedp.Evaluate[chromedp.Void](`window.printed = 0; window.print = () => window.printed++`),
+			do(t, chromedp.Evaluate[chromedp.Void](`window.printed = 0; window.print = () => window.printed++`),
 				chromedp.Click(chromedp.CSS(`#print`)))
-			if got := read(`String(window.printed)`); got != "1" {
+			if got := read(t, `String(window.printed)`); got != "1" {
 				t.Errorf("pressing Print / Save PDF opened the print dialog %s times, want once", got)
 			}
 
 			// On the dark screen the text is light, so what follows tests
 			// the print stylesheet.
-			if got := read(`getComputedStyle(document.body).color`); got == "rgb(0, 0, 0)" {
+			if got := read(t, `getComputedStyle(document.body).color`); got == "rgb(0, 0, 0)" {
 				t.Fatalf("on the dark screen the text is already %s", got)
 			}
 			emulate("print")
-			shown := read(`document.body.innerText.replace(/\s+/g, " ").trim()`)
-			sheet := read(`document.querySelector(".sheet").innerText.replace(/\s+/g, " ").trim()`)
+			shown := read(t, `document.body.innerText.replace(/\s+/g, " ").trim()`)
+			sheet := read(t, `document.querySelector(".sheet").innerText.replace(/\s+/g, " ").trim()`)
 			if shown != sheet {
 				t.Errorf("printing shows\n%s\nwant only the sheet\n%s", shown, sheet)
 			}
 			// Every element from the page down to the sheet, and every one
 			// inside it, has black text and a white background or none.
-			colors := read(`{
+			colors := read(t, `{
 				const all = [...document.querySelectorAll(".sheet *")];
 				for (let e = document.querySelector(".sheet"); e; e = e.parentElement) all.push(e);
 				all.flatMap((e) => {
@@ -775,7 +830,7 @@ func TestEachPrintoutPrintsOnlyItsSheetInBlackOnWhite(t *testing.T) {
 			}
 
 			var pdf []byte
-			do(chromedp.Func(func(ctx context.Context, tg *chromedp.Target) error {
+			do(t, chromedp.Func(func(ctx context.Context, tg *chromedp.Target) error {
 				res, err := cdp.Call(ctx, tg, page.PrintToPDF, page.PrintToPDFParams{})
 				pdf = res.Data
 				return err

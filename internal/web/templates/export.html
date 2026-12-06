@@ -1,6 +1,8 @@
 {{/* The Export tab: the bar with the "Vehicle" picker and the two printouts,
-     then the picked vehicle's printout. The bar is a plain form, so picking
-     a vehicle and pressing a printout's button opens that printout. */}}
+     then the picked vehicle's printout. The bar is a form: pressing a
+     printout's button opens that printout of the picked vehicle, and
+     print.js sends the form when the picker changes, so the sheet always
+     shows the vehicle the picker names. */}}
 {{define "main"}}
 <main class="body export" aria-label="{{.Tab.Name}}">
   {{- with .Sheet}}
