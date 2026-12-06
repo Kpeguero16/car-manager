@@ -62,7 +62,7 @@ func monthsSince(from, to time.Time) int {
 // zone, by vehicle ID. Each vehicle's services are in alphabetical order. A
 // vehicle due for nothing is left out.
 func (r *Records) Due(ctx context.Context, now time.Time) (map[int64][]Due, error) {
-	all, err := r.lastHad(ctx)
+	all, err := r.readLastHad(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("records: read what vehicles are due for: %w", err)
 	}
@@ -77,9 +77,9 @@ func (r *Records) Due(ctx context.Context, now time.Time) (map[int64][]Due, erro
 	return due, nil
 }
 
-// lastHad reads, for each vehicle and each service it has had, the date of
+// readLastHad reads, for each vehicle and each service it has had, the date of
 // its latest job with that service.
-func (r *Records) lastHad(ctx context.Context) ([]lastHad, error) {
+func (r *Records) readLastHad(ctx context.Context) ([]lastHad, error) {
 	rows, err := r.db.QueryContext(ctx,
 		`SELECT v.id, v.archived, s.name, COALESCE(s.reminder_months, 0), s.hidden, MAX(j.date)
 		FROM jobs j JOIN vehicles v ON v.id = j.vehicle_id

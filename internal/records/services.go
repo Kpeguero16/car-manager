@@ -67,8 +67,8 @@ func sameName(ctx context.Context, tx *sql.Tx, name string, except int64) (s Ser
 
 // AddService puts a new service on the price list and returns its ID. When
 // the name is a removed service's, that service comes back with its old
-// amounts, and back is true. It returns a *Problem for a mistake in the row
-// or a name already on the list, capital letters ignored.
+// amounts and reminder, and back is true. It returns a *Problem for a
+// mistake in the row or a name already on the list, capital letters ignored.
 func (r *Records) AddService(ctx context.Context, typed TypedService) (id int64, back bool, err error) {
 	s, err := checkService(typed)
 	if err != nil {
@@ -117,10 +117,10 @@ func (r *Records) addService(ctx context.Context, s ListedService) (int64, bool,
 	return id, false, tx.Commit()
 }
 
-// EditService replaces the name and amounts of the service with the given
-// ID. Jobs show the new name, and keep the amounts they were saved with. It
-// returns a *Problem as AddService does, and ErrNoService when there is no
-// such service on the price list.
+// EditService replaces the name, amounts and reminder of the service with the
+// given ID. Jobs show the new name, and keep the amounts they were saved
+// with. It returns a *Problem as AddService does, and ErrNoService when there
+// is no such service on the price list.
 func (r *Records) EditService(ctx context.Context, id int64, typed TypedService) error {
 	s, err := checkService(typed)
 	if err != nil {
