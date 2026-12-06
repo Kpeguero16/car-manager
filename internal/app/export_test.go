@@ -212,3 +212,30 @@ func TestAServiceHistoryLeavesOutWhatTheVehicleLacks(t *testing.T) {
 		t.Errorf("with two jobs in one month the service history reads:\n%s", got)
 	}
 }
+
+func TestMyRecordsAddsSpentChargedAndProfitAndATotal(t *testing.T) {
+	_, b, accordPage := accordWithJobs(t)
+
+	p := b.Get("/export?vehicle=" + idOf(accordPage) + "&printout=my-records")
+	if !strings.Contains(p.Body, `aria-pressed="true">My records`) {
+		t.Errorf("the Export bar does not show My records as picked")
+	}
+	got := sheetText(t, p)
+	for _, w := range []string{
+		"My records, not for the customer 2014 Honda Accord",
+		"Prepared Nov 21, 2026", "Odometer 91,200 mi",
+		"Customer Marcus Bell", "Plate KLM-4821", "VIN 1HGCR2F3XEA104922",
+		"Date Odometer Work performed Spent Charged Profit",
+		"3 jobs, Mar 2026 to Nov 2026.",
+	} {
+		if !strings.Contains(got, w) {
+			t.Errorf("My records lacks %q:\n%s", w, got)
+		}
+	}
+	sameLines(t, "My records' jobs", sheetRows(t, p), []string{
+		"Mar 30, 2026 | 86,900 | Oil change Drain plug was loose | $41.37 | $95.00 | +$53.63",
+		"Jul 8, 2026 | 91,200 | Coolant flush | $22.22 | $88.88 | +$66.66",
+		"Nov 17, 2026 | — | Brake pads, Rotors " + note + " | $333.33 | $777.77 | +$444.44",
+		"Total | $396.92 | $961.65 | +$564.73",
+	})
+}
