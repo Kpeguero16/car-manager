@@ -1,0 +1,41 @@
+{{/* Money: the period picker, the three totals, then the chart and the
+     table by vehicle, or one line when the period has no jobs. */}}
+{{define "main"}}
+<main class="body money-tab" aria-label="{{.Tab.Name}}">
+  <nav class="period" aria-label="Period">
+    {{- range .Picker}}
+    <a href="{{.Path}}"{{if eq .Path $.Period.Path}} aria-current="page"{{end}}>{{.Link}}</a>
+    {{- end}}
+  </nav>
+  <dl class="tiles">
+    <div class="tile"><dt>Charged, {{.Period.Name}}</dt><dd class="num">{{.Charged}}</dd></div>
+    <div class="tile"><dt>Spent on parts, {{.Period.Name}}</dt><dd class="num">{{.Spent}}</dd></div>
+    <div class="tile"><dt>Profit, {{.Period.Name}}</dt><dd class="num">{{.Profit.Signed}}</dd></div>
+  </dl>
+  {{- if .Jobs}}
+  <h2>{{.Period.ChartHeading}}</h2>
+  <p class="legend"><span><i class="charged"></i>Charged</span><span><i class="spent"></i>Spent</span></p>
+  {{- /* Each pair is drawn 34 by 146 pixels: two bars 16 wide with a gap of
+         2, and the tallest bar as high as the drawing. */}}
+  <ol class="chart">
+    {{- range .Chart}}
+    <li>
+      <svg role="img" aria-label="{{.Name}}" viewBox="0 0 34 146" width="34" height="146"><title>{{.Name}}</title><rect class="charged" x="0" y="{{.Charged.Y}}" width="16" height="{{.Charged.Height}}"/><rect class="spent" x="18" y="{{.Spent.Y}}" width="16" height="{{.Spent.Height}}"/></svg>
+      <b>{{.Label}}</b> <span class="dim num">{{.Profit.Signed}}</span>
+    </li>
+    {{- end}}
+  </ol>
+  <h2>By vehicle</h2>
+  <table class="money">
+    <thead><tr><th>Vehicle</th><th class="r">Jobs</th><th class="r">Spent</th><th class="r">Charged</th><th class="r">Profit</th></tr></thead>
+    <tbody>
+      {{- range .Vehicles}}
+      <tr><td><a href="/vehicles/{{.Vehicle.ID}}"><b>{{.Vehicle.Name}}</b></a>{{if .Vehicle.Archived}} <span class="tag">archived</span>{{end}} <span class="dim">· {{.Vehicle.Customer}}</span></td><td class="r num">{{.Jobs}}</td><td class="r num">{{.Spent}}</td><td class="r num">{{.Charged}}</td><td class="r num"><b>{{.Profit.Signed}}</b></td></tr>
+      {{- end}}
+    </tbody>
+  </table>
+  {{- else}}
+  <p class="empty dim">{{.Period.Empty}}</p>
+  {{- end}}
+</main>
+{{end}}

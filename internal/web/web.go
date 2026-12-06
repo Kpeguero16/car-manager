@@ -88,16 +88,22 @@ func New(s *signin.SignIn, r *records.Records, c clock.Clock) (*Server, error) {
 	if err := srv.addPrices(); err != nil {
 		return nil, err
 	}
+	if err := srv.addMoney(); err != nil {
+		return nil, err
+	}
 	if err := srv.addExport(); err != nil {
 		return nil, err
 	}
-	// The first tab, "Vehicles & jobs", Prices, Export and Settings have
-	// their own routes.
+	// The first tab, "Vehicles & jobs", Money, Prices, Export and Settings
+	// have their own routes.
 	for _, tab := range Tabs[1:] {
 		if tab.Path == settingsPath {
 			continue
 		}
 		if tab.Path == pricesPath {
+			continue
+		}
+		if tab.Path == moneyPath {
 			continue
 		}
 		if tab.Path == exportPath {
