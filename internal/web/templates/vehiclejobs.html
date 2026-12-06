@@ -5,6 +5,9 @@
       <div>
         <h2>{{.Name}}{{if .Archived}} <span class="tag">archived</span>{{end}}</h2>
         <div class="dim">{{.Customer}}{{with .Plate}} · {{.}}{{end}}{{if $.Jobs.Odometer.Known}} · {{$.Jobs.Odometer}} mi{{end}}</div>
+        {{- with index $.Due .ID}}
+        <div class="dues">{{range .}}<span class="tag">Due: {{.Service}}, last done {{.Months}} month{{if ne .Months 1}}s{{end}} ago</span>{{end}}</div>
+        {{- end}}
       </div>
       <div class="row">
         <span class="dim num totals">Charged <b>{{$.Jobs.Charged}}</b> · Spent <b>{{$.Jobs.Spent}}</b> · Profit <b>{{$.Jobs.Profit.Signed}}</b></span>

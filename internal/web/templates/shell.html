@@ -4,7 +4,8 @@
   <span class="brand">Garage</span>
   <nav class="tabs" aria-label="Tabs">
     {{- range .Tabs}}
-    <a class="tab{{if eq .Path $.Tab.Path}} on{{end}}" href="{{.Path}}"{{if eq .Path $.Tab.Path}} aria-current="page"{{end}}>{{.Name}}</a>
+    <a class="tab{{if eq .Path $.Tab.Path}} on{{end}}" href="{{.Path}}"{{if eq .Path $.Tab.Path}} aria-current="page"{{end}}>{{.Name}}
+      {{- if and $.DueCount (eq .Path (index $.Tabs 0).Path)}} <small>{{$.DueCount}} due</small>{{end}}</a>
     {{- end}}
   </nav>
   <form method="post" action="/signout"><button class="btn" type="submit">Sign out</button></form>
