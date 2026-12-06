@@ -262,7 +262,7 @@ func TestMoneyForAPeriodWithNoJobsShowsZerosAndAnUnknownPeriodIsNotFound(t *test
 		t.Errorf("2019 shows the chart %v and the table %v, want neither", pairs, rows)
 	}
 
-	for _, year := range []string{"nope", "20190", "-2019", "2019.0"} {
+	for _, year := range []string{"nope", "20190", "-2019", "2019.0", "007"} {
 		if p := b.Follow("/money?year=" + year); p.Status != http.StatusNotFound {
 			t.Errorf("/money?year=%s got status %d, want 404", year, p.Status)
 		}

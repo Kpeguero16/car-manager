@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
-	"regexp"
 	"strconv"
 
 	"garage/internal/records"
@@ -39,9 +38,13 @@ type periodLink struct {
 	Shown       bool
 }
 
-// yearPattern is a year in Money's address, as in /money?year=2025. A job's
-// date can have any year of four digits or fewer.
-var yearPattern = regexp.MustCompile(`^[0-9]{1,4}$`)
+// parseYear reads a year in Money's address only as the picker writes it, as
+// in /money?year=2025, so each year has one address. A job's date can have any
+// year from 0 to 9999.
+func parseYear(q string) (int, bool) {
+	n, err := strconv.Atoi(q)
+	return n, err == nil && 0 <= n && n <= 9999 && strconv.Itoa(n) == q
+}
 
 // chartHeight is the height in pixels of the tallest bar on the chart, and
 // of each pair's drawing in money.html.
@@ -99,16 +102,17 @@ func (s *Server) moneyPage(w http.ResponseWriter, r *http.Request) {
 			page.Tab = tab
 		}
 	}
-	year := thisYear
+	q := r.URL.Query().Get("year")
+	if q == "" {
+		q = strconv.Itoa(thisYear)
+	}
+	year, isYear := parseYear(q)
 	var err error
-	switch q := r.URL.Query().Get("year"); {
+	switch {
 	case q == "all":
 		page.AllTime, page.Period = true, "all time"
 		page.Money, err = s.records.MoneyAllTime(r.Context(), thisYear)
-	case q == "" || yearPattern.MatchString(q):
-		if q != "" {
-			year, _ = strconv.Atoi(q)
-		}
+	case isYear:
 		page.Period = strconv.Itoa(year)
 		page.Money, err = s.records.MoneyIn(r.Context(), year, thisYear)
 	default:
