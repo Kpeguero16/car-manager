@@ -44,8 +44,9 @@ func priceCell(td string) string {
 }
 
 // prices reads the Prices tab's table: the headings, then one line per
-// service with its name, what he charges, what the parts cost and the
-// profit. The new-service row at the bottom is left out.
+// service with its name, what he charges, what the parts cost, the profit
+// and, when the row has one, the reminder. The new-service row at the bottom
+// is left out.
 func prices(t *testing.T, p apptest.Page) (headings string, rows []string) {
 	t.Helper()
 	m := priceTable.FindStringSubmatch(p.Body)
@@ -66,7 +67,11 @@ func prices(t *testing.T, p apptest.Page) (headings string, rows []string) {
 		for _, td := range priceTD.FindAllStringSubmatch(tr[2], -1) {
 			cells = append(cells, priceCell(td[1]))
 		}
-		rows = append(rows, strings.Join(cells[:4], " | "))
+		line := strings.Join([]string{cells[0], cells[1], cells[2], cells[4]}, " | ")
+		if cells[3] != "" {
+			line += " | " + cells[3]
+		}
+		rows = append(rows, line)
 	}
 	return strings.Join(heads, " | "), rows
 }
@@ -92,7 +97,7 @@ func TestAFreshAppHasAnEmptyPriceList(t *testing.T) {
 	p := b.Get("/prices")
 	p.Shows(t, "Your price list is empty.")
 	heads, rows := prices(t, p)
-	if heads != "Service | I charge ($) | Parts usually cost ($) | Profit" {
+	if heads != "Service | I charge ($) | Parts usually cost ($) | Remind after (months) | Profit" {
 		t.Errorf("the headings are %q", heads)
 	}
 	if len(rows) != 0 {

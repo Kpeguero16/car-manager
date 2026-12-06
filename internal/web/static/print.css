@@ -1,0 +1,19 @@
+/* Printing a printout shows its sheet alone, in black on white, whatever the
+   screen's colors are. The printout pages load this file for print only,
+   after app.css, so its rules win over app.css's for the same elements. */
+@page { margin: 14mm; }
+:root { color-scheme: light; }
+
+/* On screen the page is as tall as the window and the panes around the
+   sheet scroll. On paper it is as long as the sheet, which runs onto as many
+   pages as it needs. */
+html, body { height: auto; display: block; background: #fff; color: #000; }
+
+/* Everything but the sheet: the tabs, the vehicle list and the bar with
+   the buttons. */
+.top, .side, .rbar { display: none; }
+.body, .printout { padding: 0; }
+
+.sheet, .sheet.rcpt { max-width: none; margin: 0; padding: 0; border: 0; border-radius: 0; box-shadow: none; }
+.sheet, .sheet * { color: #000 !important; }
+.sheet tr { break-inside: avoid; }

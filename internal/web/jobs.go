@@ -257,11 +257,12 @@ func (s *Server) startDate(r *http.Request) string {
 	return date
 }
 
-// jobRoutes serves "Edit" and "Delete" on each job row. Each has an address
-// on the vehicle's page and one on "All jobs", and leads back to the page it
-// was opened from.
+// jobRoutes serves "Customer receipt", "Edit" and "Delete" on each job row.
+// Each has an address on the vehicle's page and one on "All jobs", and leads
+// back to the page it was opened from.
 func (s *Server) jobRoutes() {
 	for _, path := range []string{"/vehicles/{id}/jobs/{number}", "/jobs/{number}"} {
+		s.mux.Handle("GET "+path+"/customer-receipt", s.signedIn(http.HandlerFunc(s.customerReceiptPage)))
 		s.mux.Handle("GET "+path+"/edit", s.signedIn(http.HandlerFunc(s.editJobPage)))
 		s.mux.Handle("POST "+path, s.signedIn(http.HandlerFunc(s.editJob)))
 		s.mux.Handle("GET "+path+"/delete", s.signedIn(http.HandlerFunc(s.deleteJobPage)))

@@ -10,14 +10,16 @@ import (
 	"garage/internal/records"
 )
 
-// vehicleScreens are the four screens of the "Vehicles & jobs" tab. Each has
+// vehicleScreens are the five screens of the "Vehicles & jobs" tab. Each has
 // its own page struct and its own template file, which fills the pane beside
-// the vehicle list. The two job screens share the blocks in jobform.html.
+// the vehicle list. The two job screens share the blocks in jobform.html, and
+// the customer receipt takes its print button from print.html.
 var vehicleScreens = map[string][]string{
-	"vehicleform":   nil,
-	"vehicledelete": nil,
-	"vehiclejobs":   {"jobform"},
-	"alljobs":       {"jobform"},
+	"vehicleform":     nil,
+	"vehicledelete":   nil,
+	"vehiclejobs":     {"jobform"},
+	"alljobs":         {"jobform"},
+	"customerreceipt": {"print"},
 }
 
 // addVehicles parses the screens of the "Vehicles & jobs" tab and adds its
@@ -68,6 +70,8 @@ type vehicleList struct {
 	// of the vehicle whose row is on, or 0 when no row is.
 	AllOn bool
 	On    int64
+	// Due is what each vehicle is due for, by vehicle ID.
+	Due map[int64][]records.Due
 }
 
 // vehicleList loads the vehicle list with picked's row on, or with the "All
@@ -85,7 +89,12 @@ func (s *Server) vehicleList(w http.ResponseWriter, r *http.Request, picked reco
 		s.fail(w, r, err)
 		return vehicleList{}, false
 	}
-	list := vehicleList{Customers: customers, JobCount: count, ShowArchived: picked.Archived, AllOn: allJobs, On: picked.ID}
+	due, err := s.records.Due(r.Context(), s.clock.Now())
+	if err != nil {
+		s.fail(w, r, err)
+		return vehicleList{}, false
+	}
+	list := vehicleList{Customers: customers, JobCount: count, ShowArchived: picked.Archived, AllOn: allJobs, On: picked.ID, Due: due}
 	for _, c := range customers {
 		for _, v := range c.Vehicles {
 			list.AnyArchived = list.AnyArchived || v.Archived
