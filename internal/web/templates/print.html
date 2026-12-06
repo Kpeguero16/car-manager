@@ -1,5 +1,7 @@
 {{/* The "Print / Save PDF" button every printout has. print.js opens the
-     browser's print dialog when it is pressed. */}}
+     browser's print dialog when it is pressed, and print.css makes the
+     dialog show the sheet alone. */}}
 {{define "printbutton"}}<button class="btn pri" type="button" id="print">Print / Save PDF</button>
+    <link rel="stylesheet" href="/static/print.css" media="print">
     <script src="/static/print.js" defer></script>
 {{- end}}
