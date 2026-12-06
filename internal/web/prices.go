@@ -27,13 +27,14 @@ func (s *Server) addPrices() error {
 }
 
 // priceRow is one service's row on the Prices tab. Its fields hold the saved
-// name and amounts, or what he typed when the row was refused.
+// name, amounts and reminder, or what he typed when the row was refused.
 type priceRow struct {
-	ID      int64
-	Name    string
-	Charges string
-	Parts   string
-	Profit  records.Cents
+	ID       int64
+	Name     string
+	Charges  string
+	Parts    string
+	Reminder string // blank for no reminder
+	Profit   records.Cents
 	// Refused is true when the fields hold what he typed. The saved profit
 	// would not match them, so the row shows none.
 	Refused bool
@@ -67,7 +68,7 @@ var priceMessages = []struct{ key, message string }{
 // renderPrices shows the Prices tab. typed is what he typed on the row the
 // page's message is about. saved is the ID of a service just saved, or 0.
 func (s *Server) renderPrices(w http.ResponseWriter, r *http.Request, status int, page pricesPage, typed records.TypedService, saved int64) {
-	services, err := s.records.Services(r.Context())
+	services, err := s.records.PriceList(r.Context())
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -79,10 +80,13 @@ func (s *Server) renderPrices(w http.ResponseWriter, r *http.Request, status int
 		}
 	}
 	typedRow := func(row *priceRow) {
-		row.Name, row.Charges, row.Parts, row.Refused = typed.Name, typed.Charges, typed.Parts, true
+		row.Name, row.Charges, row.Parts, row.Reminder, row.Refused = typed.Name, typed.Charges, typed.Parts, typed.Reminder, true
 	}
 	for _, sv := range services {
 		row := priceRow{ID: sv.ID, Name: sv.Name, Charges: sv.Charges.Plain(), Parts: sv.Parts.Plain(), Profit: sv.Charges - sv.Parts, New: sv.ID == saved}
+		if sv.Reminder > 0 {
+			row.Reminder = strconv.Itoa(sv.Reminder)
+		}
 		if page.Message != "" && page.MessageID == sv.ID {
 			typedRow(&row)
 		}
@@ -112,9 +116,10 @@ func (s *Server) pricesPage(w http.ResponseWriter, r *http.Request) {
 
 func typedService(r *http.Request) records.TypedService {
 	return records.TypedService{
-		Name:    r.PostFormValue("name"),
-		Charges: r.PostFormValue("charges"),
-		Parts:   r.PostFormValue("parts"),
+		Name:     r.PostFormValue("name"),
+		Charges:  r.PostFormValue("charges"),
+		Parts:    r.PostFormValue("parts"),
+		Reminder: r.PostFormValue("reminder"),
 	}
 }
 

@@ -3,7 +3,7 @@
   {{with .Saved}}<p class="ok" role="status">{{.}}</p>{{end}}
   {{with .Message}}<p class="msg" role="alert">{{.}}</p>{{end}}
   <p class="dim">
-    {{- if .Rows}}Your price list. Picking a service on a job fills in what you charge and what the parts usually cost.
+    {{- if .Rows}}Your price list. Picking a service on a job fills in what you charge and what the parts usually cost. A service with a reminder shows its vehicles as due once that many months have passed.
     {{- else}}Your price list is empty. Add services here, or type a new one while logging a job and it lands here with the amounts you typed.{{end -}}
   </p>
   {{- range .Rows}}
@@ -12,13 +12,14 @@
   {{- end}}
   <form id="new-service" method="post" action="/prices"></form>
   <table class="prices">
-    <thead><tr><th>Service</th><th class="r">I charge ($)</th><th class="r">Parts usually cost ($)</th><th class="r">Profit</th><th></th></tr></thead>
+    <thead><tr><th>Service</th><th class="r">I charge ($)</th><th class="r">Parts usually cost ($)</th><th class="r">Remind after (months)</th><th class="r">Profit</th><th></th></tr></thead>
     <tbody>
       {{- range .Rows}}
       <tr{{if .New}} class="new"{{end}}>
         <td><input form="service-{{.ID}}" name="name" value="{{.Name}}" aria-label="Service name" required></td>
         <td class="n"><input form="service-{{.ID}}" class="r num" name="charges" inputmode="decimal" value="{{.Charges}}" aria-label="{{.Name}}: what you charge"></td>
         <td class="n"><input form="service-{{.ID}}" class="r num" name="parts" inputmode="decimal" value="{{.Parts}}" aria-label="{{.Name}}: what the parts usually cost"></td>
+        <td class="n"><input form="service-{{.ID}}" class="r num" name="reminder" inputmode="numeric" value="{{.Reminder}}" placeholder="none" aria-label="{{.Name}}: remind after how many months"></td>
         <td class="r num">{{if not .Refused}}{{.Profit.Signed}}{{end}}</td>
         <td class="r nowrap"><button class="btn" form="service-{{.ID}}" type="submit">Save</button> <button class="btn" form="remove-{{.ID}}" type="submit">Remove</button></td>
       </tr>
@@ -28,6 +29,7 @@
         <td><input form="new-service" name="name" value="{{.Name}}" placeholder="New service" aria-label="New service" required{{if $.Message}}{{if not $.MessageID}} autofocus{{end}}{{end}}></td>
         <td class="n"><input form="new-service" class="r num" name="charges" inputmode="decimal" value="{{.Charges}}" placeholder="0" aria-label="New service: what you charge"></td>
         <td class="n"><input form="new-service" class="r num" name="parts" inputmode="decimal" value="{{.Parts}}" placeholder="0" aria-label="New service: what the parts usually cost"></td>
+        <td class="n"><input form="new-service" class="r num" name="reminder" inputmode="numeric" value="{{.Reminder}}" placeholder="none" aria-label="New service: remind after how many months"></td>
         <td></td>
         <td class="r"><button class="btn pri" form="new-service" type="submit">Add</button></td>
       </tr>
