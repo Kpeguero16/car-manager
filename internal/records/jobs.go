@@ -135,8 +135,7 @@ func (r *Records) Services(ctx context.Context) ([]Service, error) {
 
 // RemovedServices returns the services taken off the price list that jobs
 // still use, in alphabetical order. Editing or deleting the last job with
-// one deletes it. Typing one on a job brings it back with
-// these amounts.
+// one deletes it. Adding one to a job brings it back with these amounts.
 func (r *Records) RemovedServices(ctx context.Context) ([]Service, error) {
 	s, err := r.services(ctx, true)
 	if err != nil {
@@ -293,8 +292,9 @@ func (r *Records) addJob(ctx context.Context, vehicleID int64, j Job) (int64, er
 
 // EditJob replaces every field of the job with the given number, and moves
 // it to the vehicle with vehicleID. The job keeps its number. Its services
-// follow the rules of AddJob, and a removed service that no job uses any
-// more is deleted. EditJob returns a *Problem for a mistake on
+// follow the rules of AddJob, except that a removed service the job already
+// had stays removed. A removed service that no job uses any more is
+// deleted. EditJob returns a *Problem for a mistake on
 // the form, ErrArchivedJob for a job on an archived vehicle,
 // ErrArchivedVehicle for a move to one, ErrNoJob when there is no such job
 // and ErrNoVehicle when there is no such vehicle.
@@ -333,9 +333,6 @@ func (r *Records) editJob(ctx context.Context, number, vehicleID int64, j Job) e
 		return err
 	} else if n == 0 {
 		return ErrNoJob
-	}
-	if _, err := tx.ExecContext(ctx, "DELETE FROM job_services WHERE job_id = ?", number); err != nil {
-		return err
 	}
 	if err := putServices(ctx, tx, number, j); err != nil {
 		return err
@@ -436,25 +433,34 @@ func odometerColumn(o Odometer) any {
 }
 
 // putServices gives the job with the given number the services of j, in
-// order. A new service joins the price list, with the job's amounts when it
-// is the only service and at zero otherwise.
+// order, in place of any it had. A new service joins the price list, with
+// the job's amounts when it is the only service and at zero otherwise. A
+// removed service comes back on the price list only when it is added to the
+// job: saving a job that already has it is not typing its name.
 func putServices(ctx context.Context, tx *sql.Tx, number int64, j Job) error {
 	charges, parts := Cents(0), Cents(0)
 	if len(j.Services) == 1 {
 		charges, parts = j.Charged, j.Spent
 	}
+	ids := make([]int64, len(j.Services))
 	for i, name := range j.Services {
 		// A new service is added. A known one keeps its name and amounts,
-		// and comes back on the price list if it was removed. Either way
-		// RETURNING gives its id.
-		var id int64
+		// and a removed one stays removed while the job still has it from
+		// before. Either way RETURNING gives its id.
 		err := tx.QueryRowContext(ctx,
 			`INSERT INTO services (name, charges_cents, parts_cents) VALUES (?, ?, ?)
-			ON CONFLICT (name COLLATE NOCASE) DO UPDATE SET hidden = 0 RETURNING id`,
-			name, charges, parts).Scan(&id)
+			ON CONFLICT (name COLLATE NOCASE) DO UPDATE
+			SET hidden = hidden AND id IN (SELECT service_id FROM job_services WHERE job_id = ?)
+			RETURNING id`,
+			name, charges, parts, number).Scan(&ids[i])
 		if err != nil {
 			return err
 		}
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM job_services WHERE job_id = ?", number); err != nil {
+		return err
+	}
+	for i, id := range ids {
 		if _, err := tx.ExecContext(ctx, "INSERT INTO job_services (job_id, position, service_id) VALUES (?, ?, ?)", number, i, id); err != nil {
 			return err
 		}
