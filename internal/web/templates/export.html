@@ -18,8 +18,9 @@
     </select></label>
     <span class="grow"></span>
     <span class="seg">
-      <button class="btn{{if not .Mine}} on{{end}}" type="submit" name="printout" value="service-history" aria-pressed="{{not .Mine}}">Service history</button>
-      <button class="btn{{if .Mine}} on{{end}}" type="submit" name="printout" value="my-records" aria-pressed="{{.Mine}}">My records</button>
+      {{- range $.Printouts}}
+      <button class="btn{{if eq . $.Sheet.Printout}} on{{end}}" type="submit" name="printout" value="{{.}}" aria-pressed="{{eq . $.Sheet.Printout}}">{{.Name}}</button>
+      {{- end}}
     </span>
     {{template "printbutton"}}
   </form>

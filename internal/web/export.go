@@ -13,9 +13,31 @@ import (
 
 const exportPath = "/export"
 
-// myRecords is the value of the "printout" field that picks My records on
-// the Export tab. Any other value picks the service history.
-const myRecords = "my-records"
+// vehiclePrintout is one of the two printouts of a vehicle's jobs that the
+// Export tab shows. Its value is the "printout" field that picks it.
+type vehiclePrintout string
+
+const (
+	serviceHistory vehiclePrintout = "service-history"
+	myRecords      vehiclePrintout = "my-records"
+)
+
+// Name is the printout's name on its button.
+func (p vehiclePrintout) Name() string {
+	if p == myRecords {
+		return "My records"
+	}
+	return "Service history"
+}
+
+// pickedPrintout is the printout that the "printout" field names. Any value
+// but My records' picks the service history.
+func pickedPrintout(value string) vehiclePrintout {
+	if vehiclePrintout(value) == myRecords {
+		return myRecords
+	}
+	return serviceHistory
+}
 
 // addExport parses the Export tab and adds its route. The customer receipt
 // is a screen of the "Vehicles & jobs" tab, so vehicles.go parses it and
@@ -42,11 +64,16 @@ type exportPage struct {
 	Sheet *vehicleSheet
 }
 
-// vehicleSheet is a printout of one vehicle's jobs: the service history, or
-// My records when Mine is true.
+// Printouts are the Export bar's printout buttons, in order.
+func (exportPage) Printouts() []vehiclePrintout {
+	return []vehiclePrintout{serviceHistory, myRecords}
+}
+
+// vehicleSheet is a printout of one vehicle's jobs: the service history or
+// My records.
 type vehicleSheet struct {
-	Vehicle records.Vehicle
-	Mine    bool
+	Vehicle  records.Vehicle
+	Printout vehiclePrintout
 	// By is the name on printouts, and Prepared is today.
 	By       string
 	Prepared time.Time
@@ -54,6 +81,9 @@ type vehicleSheet struct {
 	// latest odometer.
 	Jobs records.JobList
 }
+
+// Mine is true when the sheet is My records, which only the mechanic sees.
+func (v vehicleSheet) Mine() bool { return v.Printout == myRecords }
 
 // Span is the line that ends the sheet: the number of jobs and the months
 // they cover.
@@ -73,9 +103,9 @@ func (v vehicleSheet) Span() string {
 	return count + ", " + first + " to " + last + "."
 }
 
-// vehicleSheet loads the printout of v's jobs. It answers with an error page
+// vehicleSheet loads printout p of v's jobs. It answers with an error page
 // and returns false when they can't be read.
-func (s *Server) vehicleSheet(w http.ResponseWriter, r *http.Request, v records.Vehicle, mine bool) (*vehicleSheet, bool) {
+func (s *Server) vehicleSheet(w http.ResponseWriter, r *http.Request, v records.Vehicle, p vehiclePrintout) (*vehicleSheet, bool) {
 	by, err := s.signin.PrintoutName(r.Context())
 	if err != nil {
 		s.fail(w, r, err)
@@ -87,7 +117,7 @@ func (s *Server) vehicleSheet(w http.ResponseWriter, r *http.Request, v records.
 		return nil, false
 	}
 	slices.Reverse(jobs.Jobs)
-	return &vehicleSheet{Vehicle: v, Mine: mine, By: by, Prepared: s.clock.Now(), Jobs: jobs}, true
+	return &vehicleSheet{Vehicle: v, Printout: p, By: by, Prepared: s.clock.Now(), Jobs: jobs}, true
 }
 
 // exportPage shows the Export tab with the vehicle the address names, or
@@ -112,7 +142,7 @@ func (s *Server) exportPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if v.ID != 0 {
-		if page.Sheet, ok = s.vehicleSheet(w, r, v, q.Get("printout") == myRecords); !ok {
+		if page.Sheet, ok = s.vehicleSheet(w, r, v, pickedPrintout(q.Get("printout"))); !ok {
 			return
 		}
 	}
