@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"html"
 	"net/http"
 	"regexp"
 	"strings"
@@ -237,5 +238,36 @@ func TestMyRecordsAddsSpentChargedAndProfitAndATotal(t *testing.T) {
 		"Jul 8, 2026 | 91,200 | Coolant flush | $22.22 | $88.88 | +$66.66",
 		"Nov 17, 2026 | — | Brake pads, Rotors " + note + " | $333.33 | $777.77 | +$444.44",
 		"Total | $396.92 | $961.65 | +$564.73",
+	})
+}
+
+// followLink follows the first button or job row link on p whose text is
+// label, and fails the test when p has none. The tabs don't count.
+func followLink(t *testing.T, b *apptest.Browser, p apptest.Page, label string) apptest.Page {
+	t.Helper()
+	m := regexp.MustCompile(`<a class="(?:btn|act)"[^>]*href="([^"]*)"[^>]*>` + regexp.QuoteMeta(label) + `</a>`).FindStringSubmatch(p.Body)
+	if m == nil {
+		t.Fatalf("%s has no %q link", p.Path, label)
+	}
+	return b.Get(html.UnescapeString(m[1]))
+}
+
+func TestExportOnAVehicleOpensItsPrintoutsArchivedIncluded(t *testing.T) {
+	_, b := setUp(t)
+	addVehicle(t, b, accord)
+	f150Page := addVehicle(t, b, f150).Path
+	logJob(t, b, f150Page, job{date: "2026-10-02", services: []string{"Inspection"}, spent: "12", charged: "60"})
+	archive(t, b, f150Page)
+
+	p := followLink(t, b, b.Get(f150Page), "Export")
+	if got := exportVehicles(t, p); !strings.Contains(got, "Ford F-150 (archived) *") {
+		t.Errorf("Export on the archived F-150 opens the picker on %q", got)
+	}
+	sameLines(t, "the archived F-150's service history", sheetRows(t, p), []string{"Oct 2, 2026 | — | Inspection"})
+
+	p = b.Get(p.Path + "?vehicle=" + idOf(f150Page) + "&printout=my-records")
+	sameLines(t, "the archived F-150's records", sheetRows(t, p), []string{
+		"Oct 2, 2026 | — | Inspection | $12.00 | $60.00 | +$48.00",
+		"Total | $12.00 | $60.00 | +$48.00",
 	})
 }

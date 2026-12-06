@@ -8,6 +8,7 @@
       </div>
       <div class="row">
         <span class="dim num totals">Charged <b>{{$.Jobs.Charged}}</b> · Spent <b>{{$.Jobs.Spent}}</b> · Profit <b>{{$.Jobs.Profit.Signed}}</b></span>
+        <a class="btn" href="/export?vehicle={{.ID}}">Export</a>
         <a class="btn" href="/vehicles/{{.ID}}/edit">Edit</a>
         {{- if .Archived}}
         <form method="post" action="/vehicles/{{.ID}}/bring-back"><button class="btn" type="submit">Bring back</button></form>
