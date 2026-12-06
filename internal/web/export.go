@@ -17,29 +17,16 @@ const exportPath = "/export"
 // the Export tab. Any other value picks the service history.
 const myRecords = "my-records"
 
-// addExport parses the pages of the three printouts and adds their routes:
-// the Export tab, and "Customer receipt" on each job row. Like "Edit" and
-// "Delete", a customer receipt has an address on the vehicle's page and one
-// on "All jobs".
+// addExport parses the Export tab and adds its route. The customer receipt
+// is a screen of the "Vehicles & jobs" tab, so vehicles.go parses it and
+// jobRoutes adds its routes.
 func (s *Server) addExport() error {
-	for name, files := range map[string][]string{
-		"export":          {"shell", "print", "export"},
-		"customerreceipt": {"shell", "vehiclelist", "print", "customerreceipt"},
-	} {
-		paths := []string{"templates/layout.html"}
-		for _, f := range files {
-			paths = append(paths, "templates/"+f+".html")
-		}
-		t, err := template.ParseFS(templateFiles, paths...)
-		if err != nil {
-			return err
-		}
-		s.pages[name] = t
+	t, err := template.ParseFS(templateFiles, "templates/layout.html", "templates/shell.html", "templates/print.html", "templates/export.html")
+	if err != nil {
+		return err
 	}
+	s.pages["export"] = t
 	s.mux.Handle("GET "+exportPath, s.signedIn(http.HandlerFunc(s.exportPage)))
-	for _, path := range []string{"/vehicles/{id}/jobs/{number}", "/jobs/{number}"} {
-		s.mux.Handle("GET "+path+"/customer-receipt", s.signedIn(http.HandlerFunc(s.customerReceiptPage)))
-	}
 	return nil
 }
 
