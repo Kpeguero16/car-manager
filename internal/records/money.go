@@ -1,6 +1,7 @@
 package records
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -28,8 +29,11 @@ func (t *Totals) add(o Totals) {
 type Money struct {
 	Totals
 	// Bars are the chart's pairs of bars, oldest first: for a year, each of
-	// its twelve months.
+	// its twelve months, and for all time, each of Years.
 	Bars []Bar
+	// Vehicles are the vehicles with a job in the period, archived ones
+	// included, highest charged first and then by name.
+	Vehicles []VehicleMoney
 	// Years are the years the period picker lists, newest first: this year
 	// and every year that has a job, later years included.
 	Years []int
@@ -42,32 +46,73 @@ type Bar struct {
 	Totals
 }
 
+// VehicleMoney is one vehicle's jobs in a period.
+type VehicleMoney struct {
+	Vehicle Vehicle
+	Totals
+}
+
 // MoneyIn returns the money over the calendar year, with a bar for each of
 // its twelve months. thisYear is the year it is now.
 func (r *Records) MoneyIn(ctx context.Context, year, thisYear int) (Money, error) {
-	m, err := r.moneyIn(ctx, year, thisYear)
+	m, err := r.money(ctx, year, false, thisYear)
 	if err != nil {
 		return Money{}, fmt.Errorf("records: add up the money in %d: %w", year, err)
 	}
 	return m, nil
 }
 
-func (r *Records) moneyIn(ctx context.Context, year, thisYear int) (Money, error) {
-	var m Money
-	for month := time.January; month <= time.December; month++ {
-		m.Bars = append(m.Bars, Bar{Start: time.Date(year, month, 1, 0, 0, 0, 0, time.UTC)})
+// MoneyAllTime returns the money over every job, with a bar for each of the
+// picker's years. thisYear is the year it is now.
+func (r *Records) MoneyAllTime(ctx context.Context, thisYear int) (Money, error) {
+	m, err := r.money(ctx, 0, true, thisYear)
+	if err != nil {
+		return Money{}, fmt.Errorf("records: add up the money of all time: %w", err)
 	}
+	return m, nil
+}
+
+// money adds up the jobs in the calendar year, or every job when allTime.
+func (r *Records) money(ctx context.Context, year int, allTime bool, thisYear int) (Money, error) {
 	months, err := r.monthTotals(ctx)
 	if err != nil {
-		return m, err
+		return Money{}, err
 	}
-	m.Years = years(months, thisYear)
-	for _, mt := range months {
-		if mt.month.Year() == year {
-			m.add(mt.Totals)
-			m.Bars[mt.month.Month()-1].add(mt.Totals)
+	m := Money{Years: years(months, thisYear)}
+	if allTime {
+		for _, y := range slices.Backward(m.Years) {
+			m.Bars = append(m.Bars, Bar{Start: time.Date(y, time.January, 1, 0, 0, 0, 0, time.UTC)})
+		}
+	} else {
+		for month := time.January; month <= time.December; month++ {
+			m.Bars = append(m.Bars, Bar{Start: time.Date(year, month, 1, 0, 0, 0, 0, time.UTC)})
 		}
 	}
+	vehicles := map[int64]*VehicleMoney{}
+	for _, mt := range months {
+		// The month's jobs go in its year's bar for all time, or else in its
+		// own bar, which a month of another year doesn't have.
+		i := slices.IndexFunc(m.Bars, func(b Bar) bool {
+			return b.Start.Year() == mt.month.Year() && (allTime || b.Start.Month() == mt.month.Month())
+		})
+		if i < 0 {
+			continue
+		}
+		m.add(mt.Totals)
+		m.Bars[i].add(mt.Totals)
+		v, ok := vehicles[mt.vehicle.ID]
+		if !ok {
+			v = &VehicleMoney{Vehicle: mt.vehicle}
+			vehicles[mt.vehicle.ID] = v
+		}
+		v.add(mt.Totals)
+	}
+	for _, v := range vehicles {
+		m.Vehicles = append(m.Vehicles, *v)
+	}
+	slices.SortFunc(m.Vehicles, func(a, b VehicleMoney) int {
+		return cmp.Or(cmp.Compare(b.Charged, a.Charged), cmp.Compare(a.Vehicle.Name(), b.Vehicle.Name()), cmp.Compare(a.Vehicle.ID, b.Vehicle.ID))
+	})
 	return m, nil
 }
 

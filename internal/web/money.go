@@ -27,7 +27,8 @@ type moneyPage struct {
 	shellPage
 	records.Money
 	// Period names the period in the totals: "2026" or "all time".
-	Period string
+	Period  string
+	AllTime bool
 	Picker []periodLink
 	Chart  []barPair
 }
@@ -88,33 +89,44 @@ func drawChart(bars []records.Bar, label, name string) []barPair {
 	return pairs
 }
 
-// moneyPage shows Money for the year in the address, or for this year when
-// the address names none.
+// moneyPage shows Money for the period in the address: ?year=2025 for a
+// year, ?year=all for all time, and this year when it names none.
 func (s *Server) moneyPage(w http.ResponseWriter, r *http.Request) {
 	thisYear := s.clock.Now().Year()
-	year := thisYear
-	if q := r.URL.Query().Get("year"); q != "" {
-		if !yearPattern.MatchString(q) {
-			http.NotFound(w, r)
-			return
-		}
-		year, _ = strconv.Atoi(q)
-	}
-	m, err := s.records.MoneyIn(r.Context(), year, thisYear)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	page := moneyPage{shellPage: shellPage{Tabs: Tabs}, Money: m, Period: strconv.Itoa(year)}
+	page := moneyPage{shellPage: shellPage{Tabs: Tabs}}
 	for _, tab := range Tabs {
 		if tab.Path == moneyPath {
 			page.Tab = tab
 		}
 	}
-	for _, y := range m.Years {
-		page.Picker = append(page.Picker, periodLink{Label: strconv.Itoa(y), Path: fmt.Sprintf("%s?year=%d", moneyPath, y), Shown: y == year})
+	year := thisYear
+	var err error
+	switch q := r.URL.Query().Get("year"); {
+	case q == "all":
+		page.AllTime, page.Period = true, "all time"
+		page.Money, err = s.records.MoneyAllTime(r.Context(), thisYear)
+	case q == "" || yearPattern.MatchString(q):
+		if q != "" {
+			year, _ = strconv.Atoi(q)
+		}
+		page.Period = strconv.Itoa(year)
+		page.Money, err = s.records.MoneyIn(r.Context(), year, thisYear)
+	default:
+		http.NotFound(w, r)
+		return
 	}
-	page.Picker = append(page.Picker, periodLink{Label: "All time", Path: moneyPath + "?year=all"})
-	page.Chart = drawChart(m.Bars, "Jan", "Jan 2006")
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	for _, y := range page.Years {
+		page.Picker = append(page.Picker, periodLink{Label: strconv.Itoa(y), Path: fmt.Sprintf("%s?year=%d", moneyPath, y), Shown: !page.AllTime && y == year})
+	}
+	page.Picker = append(page.Picker, periodLink{Label: "All time", Path: moneyPath + "?year=all", Shown: page.AllTime})
+	if page.AllTime {
+		page.Chart = drawChart(page.Bars, "2006", "2006")
+	} else {
+		page.Chart = drawChart(page.Bars, "Jan", "Jan 2006")
+	}
 	s.render(w, r, http.StatusOK, "money", page)
 }
