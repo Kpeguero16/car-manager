@@ -66,15 +66,22 @@ type barPair struct {
 // bar is where one bar of the chart starts from the top, and its height.
 type bar struct{ Y, Height int }
 
-// yearSpans lays out all time's chart: a span for each of years, oldest
-// first, with its totals from spans or none.
-func yearSpans(spans []records.Span, years []int) []records.Span {
-	laid := make([]records.Span, len(years))
-	for i, y := range years {
-		laid[i].Start = time.Date(y, time.January, 1, 0, 0, 0, 0, time.UTC)
-		if j := slices.IndexFunc(spans, func(s records.Span) bool { return s.Start.Equal(laid[i].Start) }); j >= 0 {
-			laid[i] = spans[j]
+// yearSpans lays out all time's chart from the years in spans, which has
+// each year with a job, oldest first. The chart runs from the earliest of them
+// through the later of thisYear and the latest, with an empty span for a year
+// that has no job.
+func yearSpans(spans []records.Span, thisYear int) []records.Span {
+	if len(spans) == 0 {
+		return nil
+	}
+	first, last := spans[0].Start.Year(), max(thisYear, spans[len(spans)-1].Start.Year())
+	laid := make([]records.Span, 0, last-first+1)
+	for y := first; y <= last; y++ {
+		span := records.Span{Start: time.Date(y, time.January, 1, 0, 0, 0, 0, time.UTC)}
+		if i := slices.IndexFunc(spans, func(s records.Span) bool { return s.Start.Year() == y }); i >= 0 {
+			span = spans[i]
 		}
+		laid = append(laid, span)
 	}
 	return laid
 }
@@ -147,7 +154,7 @@ func (s *Server) moneyPage(w http.ResponseWriter, r *http.Request) {
 	}
 	page.Picker = append(page.Picker, periodLink{Label: "All time", Path: moneyPath + "?year=all", Shown: page.AllTime})
 	if page.AllTime {
-		page.Chart = drawChart(yearSpans(page.Spans, years), "2006", "2006")
+		page.Chart = drawChart(yearSpans(page.Spans, thisYear), "2006", "2006")
 	} else {
 		page.Chart = drawChart(page.Spans, "Jan", "Jan 2006")
 	}

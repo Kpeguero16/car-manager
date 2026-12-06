@@ -200,7 +200,7 @@ func TestMoneyTableListsEachVehicleWithAJobInThePeriodArchivedOnesMarked(t *test
 }
 
 func TestMoneyAllTimeAddsUpEveryJobWithAPairOfBarsPerYear(t *testing.T) {
-	_, b := setUp(t)
+	a, b := setUp(t)
 	accordPage, f150Page, tacomaPage := moneyJobs(t, b)
 
 	_, links := picker(t, b.Get("/money"))
@@ -210,9 +210,11 @@ func TestMoneyAllTimeAddsUpEveryJobWithAPairOfBarsPerYear(t *testing.T) {
 	}
 	years, _ := picker(t, p)
 	sameLines(t, "the picker", years, []string{"2026", "2025", "2023", "All time (shown)"})
-	// The tallest bar is 2025's charged, $300.00.
+	// The tallest bar is 2025's charged, $300.00. 2024 has no job, and keeps
+	// its place.
 	sameLines(t, "the chart", chart(p), []string{
 		"2023: charged $50.00, spent $0.00 | 24 0 | 2023 +$50.00",
+		"2024: charged $0.00, spent $0.00 | 0 0 | 2024 $0.00",
 		"2025: charged $300.00, spent $120.00 | 146 58 | 2025 +$180.00",
 		"2026: charged $270.00, spent $209.77 | 131 102 | 2026 +$60.23",
 	})
@@ -220,6 +222,15 @@ func TestMoneyAllTimeAddsUpEveryJobWithAPairOfBarsPerYear(t *testing.T) {
 		"2014 Honda Accord · Marcus Bell | 2 | $161.37 | $395.00 | +$233.63 → " + accordPage,
 		"Ford F-150 · Dee Rowan | 2 | $168.40 | $175.00 | +$6.60 → " + f150Page,
 		"2008 Toyota Tacoma · Marcus Bell | 1 | $0.00 | $50.00 | +$50.00 → " + tacomaPage,
+	})
+
+	// The chart reaches this year before it has a job.
+	a.Clock.Advance(time.Date(2027, time.January, 5, 9, 0, 0, 0, time.UTC).Sub(a.Clock.Now()))
+	b.SignIn(password)
+	pairs := chart(b.Get(links["All time"]))
+	sameLines(t, "the chart's end in 2027", pairs[max(len(pairs)-2, 0):], []string{
+		"2026: charged $270.00, spent $209.77 | 131 102 | 2026 +$60.23",
+		"2027: charged $0.00, spent $0.00 | 0 0 | 2027 $0.00",
 	})
 }
 
