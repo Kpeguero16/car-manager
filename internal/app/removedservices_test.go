@@ -7,14 +7,15 @@ import (
 )
 
 // Saving a job that already has a removed service isn't typing its name, so
-// the service stays removed. Adding it to a job, new or edited, is.
+// the service stays off the price list and keeps its amounts. Adding it to a
+// job, new or edited, brings it back with those amounts.
 func TestOnlyAddingARemovedServiceToAJobBringsItBack(t *testing.T) {
 	for _, how := range []string{"new", "edited"} {
 		t.Run(how, func(t *testing.T) {
 			b, accordPage := hiddenOilChange(t)
 			p := logJob(t, b, accordPage, job{date: "2026-11-21", services: []string{"Tire rotation"}, charged: "30"})
 
-			p = editJob(t, b, p, 1001, job{date: "2026-11-20", services: []string{"Oil change"}, spent: "38", charged: "85", note: "Drain plug was loose"})
+			p = editJob(t, b, p, 1001, job{date: "2026-11-20", services: []string{"Oil change"}, spent: "40", charged: "90", note: "Drain plug was loose"})
 			if p.Status != http.StatusOK || p.Path != accordPage {
 				t.Fatalf("saving the edit ended on %s with status %d, want %s", p.Path, p.Status, accordPage)
 			}

@@ -293,11 +293,10 @@ func (r *Records) addJob(ctx context.Context, vehicleID int64, j Job) (int64, er
 // EditJob replaces every field of the job with the given number, and moves
 // it to the vehicle with vehicleID. The job keeps its number. Its services
 // follow the rules of AddJob, except that a removed service the job already
-// had stays removed. A removed service that no job uses any more is
-// deleted. EditJob returns a *Problem for a mistake on
-// the form, ErrArchivedJob for a job on an archived vehicle,
-// ErrArchivedVehicle for a move to one, ErrNoJob when there is no such job
-// and ErrNoVehicle when there is no such vehicle.
+// had stays removed. A removed service that no job uses any more is deleted.
+// EditJob returns a *Problem for a mistake on the form, ErrArchivedJob for a
+// job on an archived vehicle, ErrArchivedVehicle for a move to one, ErrNoJob
+// when there is no such job and ErrNoVehicle when there is no such vehicle.
 func (r *Records) EditJob(ctx context.Context, number, vehicleID int64, typed TypedJob) error {
 	j, err := checkJob(typed)
 	if err != nil {
@@ -435,8 +434,9 @@ func odometerColumn(o Odometer) any {
 // putServices gives the job with the given number the services of j, in
 // order, in place of any it had. A new service joins the price list, with
 // the job's amounts when it is the only service and at zero otherwise. A
-// removed service comes back on the price list only when it is added to the
-// job: saving a job that already has it is not typing its name.
+// removed service comes back on the price list with its old amounts when it
+// is added to the job. Saving a job that already had it doesn't count as
+// typing its name, so it stays removed.
 func putServices(ctx context.Context, tx *sql.Tx, number int64, j Job) error {
 	charges, parts := Cents(0), Cents(0)
 	if len(j.Services) == 1 {
@@ -445,8 +445,9 @@ func putServices(ctx context.Context, tx *sql.Tx, number int64, j Job) error {
 	ids := make([]int64, len(j.Services))
 	for i, name := range j.Services {
 		// A new service is added. A known one keeps its name and amounts,
-		// and a removed one stays removed while the job still has it from
-		// before. Either way RETURNING gives its id.
+		// and a removed one comes back unless the job already had it. The
+		// job's old services are still in job_services, as they are
+		// replaced only below. Either way RETURNING gives its id.
 		err := tx.QueryRowContext(ctx,
 			`INSERT INTO services (name, charges_cents, parts_cents) VALUES (?, ?, ?)
 			ON CONFLICT (name COLLATE NOCASE) DO UPDATE
