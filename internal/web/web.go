@@ -86,13 +86,19 @@ func New(s *signin.SignIn, r *records.Records, c clock.Clock) (*Server, error) {
 	if err := srv.addPrices(); err != nil {
 		return nil, err
 	}
-	// The first tab, "Vehicles & jobs", Prices and Settings have their own
-	// routes.
+	if err := srv.addExport(); err != nil {
+		return nil, err
+	}
+	// The first tab, "Vehicles & jobs", Prices, Export and Settings have
+	// their own routes.
 	for _, tab := range Tabs[1:] {
 		if tab.Path == settingsPath {
 			continue
 		}
 		if tab.Path == pricesPath {
+			continue
+		}
+		if tab.Path == exportPath {
 			continue
 		}
 		srv.mux.Handle("GET "+tab.Path, srv.signedIn(srv.tabPage(tab)))

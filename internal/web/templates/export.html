@@ -1,0 +1,53 @@
+{{/* The Export tab: the bar with the "Vehicle" picker and the two printouts,
+     then the picked vehicle's printout. The bar is a plain form, so picking
+     a vehicle and pressing a printout's button opens that printout. */}}
+{{define "main"}}
+<main class="body export" aria-label="{{.Tab.Name}}">
+  {{- with .Sheet}}
+  <form class="rbar" method="get" action="/export">
+    <label class="exsel">Vehicle <select name="vehicle">
+      {{- range $.Customers}}
+      <optgroup label="{{.Name}}">
+        {{- range .Vehicles}}
+        <option value="{{.ID}}"{{if eq .ID $.Sheet.Vehicle.ID}} selected{{end}}>{{.Name}}{{if .Archived}} (archived){{end}}</option>
+        {{- end}}
+      </optgroup>
+      {{- end}}
+    </select></label>
+    <span class="grow"></span>
+    <span class="seg">
+      <button class="btn{{if not .Mine}} on{{end}}" type="submit" name="printout" value="service-history" aria-pressed="{{not .Mine}}">Service history</button>
+      <button class="btn{{if .Mine}} on{{end}}" type="submit" name="printout" value="my-records" aria-pressed="{{.Mine}}">My records</button>
+    </span>
+    {{template "printbutton"}}
+  </form>
+  {{- template "vehiclesheet" .}}
+  {{- else}}
+  <p class="empty dim">No vehicles yet. Add one with <a href="/vehicles/new">+ New vehicle</a> on the Vehicles &amp; jobs tab.</p>
+  {{- end}}
+</main>
+{{end}}
+
+{{/* The service history, or My records when .Mine is true. My records adds
+     spent, charged and profit to each row and a total row, and leaves out
+     "Serviced by". The service history shows no money at all. */}}
+{{define "vehiclesheet"}}
+  <article class="sheet">
+    <header class="sheet-h">
+      <div><p class="sheet-t">{{if .Mine}}My records, not for the customer{{else}}Service history{{end}}</p><h2 class="sheet-s">{{.Vehicle.Name}}</h2></div>
+      <p class="sheet-m">{{if not .Mine}}Serviced by {{.By}}<br>{{end}}Prepared {{.Prepared.Format "Jan 2, 2006"}}{{if .Jobs.Odometer.Known}}<br>Odometer {{.Jobs.Odometer}} mi{{end}}</p>
+    </header>
+    <p class="sheet-info"><span>Customer <b>{{.Vehicle.Customer}}</b></span>{{with .Vehicle.Plate}} <span>Plate <b>{{.}}</b></span>{{end}}{{with .Vehicle.VIN}} <span>VIN <b>{{.}}</b></span>{{end}}</p>
+    {{- if .Jobs.Jobs}}
+    <table>
+      <thead><tr><th>Date</th><th class="r">Odometer</th><th>Work performed</th></tr></thead>
+      <tbody>
+        {{- range .Jobs.Jobs}}
+        <tr><td class="nowrap">{{.Date.Format "Jan 2, 2006"}}</td><td class="r num">{{if .Odometer.Known}}{{.Odometer}}{{else}}—{{end}}</td><td>{{.Work}}{{with .Note}}<div class="sheet-n">{{.}}</div>{{end}}</td></tr>
+        {{- end}}
+      </tbody>
+    </table>
+    {{- end}}
+    <p class="sheet-f">{{.Span}}</p>
+  </article>
+{{- end}}
