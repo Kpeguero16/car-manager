@@ -10,14 +10,16 @@ import (
 	"garage/internal/records"
 )
 
-// vehicleScreens are the four screens of the "Vehicles & jobs" tab. Each has
+// vehicleScreens are the five screens of the "Vehicles & jobs" tab. Each has
 // its own page struct and its own template file, which fills the pane beside
-// the vehicle list. The two job screens share the blocks in jobform.html.
+// the vehicle list. The two job screens share the blocks in jobform.html, and
+// the customer receipt takes its print button from print.html.
 var vehicleScreens = map[string][]string{
-	"vehicleform":   nil,
-	"vehicledelete": nil,
-	"vehiclejobs":   {"jobform"},
-	"alljobs":       {"jobform"},
+	"vehicleform":     nil,
+	"vehicledelete":   nil,
+	"vehiclejobs":     {"jobform"},
+	"alljobs":         {"jobform"},
+	"customerreceipt": {"print"},
 }
 
 // addVehicles parses the screens of the "Vehicles & jobs" tab and adds its
