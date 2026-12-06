@@ -19,12 +19,12 @@ const myRecords = "my-records"
 
 // addExport parses the pages of the three printouts and adds their routes:
 // the Export tab, and "Customer receipt" on each job row. Like "Edit" and
-// "Delete", a receipt has an address on the vehicle's page and one on "All
-// jobs".
+// "Delete", a customer receipt has an address on the vehicle's page and one
+// on "All jobs".
 func (s *Server) addExport() error {
 	for name, files := range map[string][]string{
-		"export":  {"shell", "print", "export"},
-		"receipt": {"shell", "vehiclelist", "print", "receipt"},
+		"export":          {"shell", "print", "export"},
+		"customerreceipt": {"shell", "vehiclelist", "print", "customerreceipt"},
 	} {
 		paths := []string{"templates/layout.html"}
 		for _, f := range files {
@@ -38,7 +38,7 @@ func (s *Server) addExport() error {
 	}
 	s.mux.Handle("GET "+exportPath, s.signedIn(http.HandlerFunc(s.exportPage)))
 	for _, path := range []string{"/vehicles/{id}/jobs/{number}", "/jobs/{number}"} {
-		s.mux.Handle("GET "+path+"/receipt", s.signedIn(http.HandlerFunc(s.receiptPage)))
+		s.mux.Handle("GET "+path+"/customer-receipt", s.signedIn(http.HandlerFunc(s.customerReceiptPage)))
 	}
 	return nil
 }
@@ -160,10 +160,10 @@ func exportVehicle(customers []records.Customer, picked string) (records.Vehicle
 	return first, true
 }
 
-// receiptPage is a job's customer receipt, beside the vehicle list on the
-// "Vehicles & jobs" tab. Back is the page the job's row is on, and By is the
-// name on printouts.
-type receiptPage struct {
+// customerReceiptPage is a job's customer receipt, beside the vehicle list
+// on the "Vehicles & jobs" tab. Back is the page the job's row is on, and By
+// is the name on printouts.
+type customerReceiptPage struct {
 	shellPage
 	vehicleList
 	Back string
@@ -171,9 +171,9 @@ type receiptPage struct {
 	Job  records.VehicleJob
 }
 
-// receiptPage shows the customer receipt for the job opened from its row.
-// It works for a job on an archived vehicle too.
-func (s *Server) receiptPage(w http.ResponseWriter, r *http.Request) {
+// customerReceiptPage shows the customer receipt for the job opened from its
+// row. It works for a job on an archived vehicle too.
+func (s *Server) customerReceiptPage(w http.ResponseWriter, r *http.Request) {
 	j, ok := s.pickedJob(w, r)
 	if !ok {
 		return
@@ -187,5 +187,5 @@ func (s *Server) receiptPage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	s.render(w, r, http.StatusOK, "receipt", receiptPage{shellPage: vehiclesTab, vehicleList: list, Back: j.scope.back(), By: by, Job: j.VehicleJob})
+	s.render(w, r, http.StatusOK, "customerreceipt", customerReceiptPage{shellPage: vehiclesTab, vehicleList: list, Back: j.scope.back(), By: by, Job: j.VehicleJob})
 }

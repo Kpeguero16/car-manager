@@ -272,11 +272,11 @@ func TestExportOnAVehicleOpensItsPrintoutsArchivedIncluded(t *testing.T) {
 	})
 }
 
-// openReceipt follows "Customer receipt" on the row of the job with the
+// openCustomerReceipt follows "Customer receipt" on the row of the job with the
 // given number on p.
-func openReceipt(t *testing.T, b *apptest.Browser, p apptest.Page, number string) apptest.Page {
+func openCustomerReceipt(t *testing.T, b *apptest.Browser, p apptest.Page, number string) apptest.Page {
 	t.Helper()
-	m := regexp.MustCompile(`<a class="act" href="([^"]*/jobs/` + number + `/receipt)">Customer receipt</a>`).FindStringSubmatch(p.Body)
+	m := regexp.MustCompile(`<a class="act" href="([^"]*/jobs/` + number + `/customer-receipt)">Customer receipt</a>`).FindStringSubmatch(p.Body)
 	if m == nil {
 		t.Fatalf("job %s's row on %s has no \"Customer receipt\"", number, p.Path)
 	}
@@ -286,10 +286,10 @@ func openReceipt(t *testing.T, b *apptest.Browser, p apptest.Page, number string
 func TestACustomerReceiptShowsTheWorkAndTheTotalPaid(t *testing.T) {
 	_, b, accordPage := accordWithJobs(t)
 
-	p := openReceipt(t, b, b.Get(accordPage), "1002")
+	p := openCustomerReceipt(t, b, b.Get(accordPage), "1002")
 	p.Shows(t, "← Back", "For Marcus Bell. Shows the total paid, never what you spent.", "Print / Save PDF")
 	if !strings.Contains(p.Body, `<a class="srow on" href="`+accordPage+`" aria-current="page"`) {
-		t.Errorf("the vehicle list beside the receipt does not show the Accord picked")
+		t.Errorf("the vehicle list beside the customer receipt does not show the Accord picked")
 	}
 	got := sheetText(t, p)
 	for _, w := range []string{
@@ -311,9 +311,9 @@ func TestACustomerReceiptShowsTheWorkAndTheTotalPaid(t *testing.T) {
 		t.Errorf("← Back leads to %s, want %s", back.Path, accordPage)
 	}
 
-	got = sheetText(t, openReceipt(t, b, b.Get(accordPage), "1001"))
+	got = sheetText(t, openCustomerReceipt(t, b, b.Get(accordPage), "1001"))
 	if !strings.Contains(got, "Odometer 86,900 mi") {
-		t.Errorf("the receipt for job 1001 lacks its odometer:\n%s", got)
+		t.Errorf("the customer receipt for job 1001 lacks its odometer:\n%s", got)
 	}
 }
 
@@ -327,17 +327,17 @@ func TestEveryJobRowOpensItsCustomerReceiptArchivedIncluded(t *testing.T) {
 			archive(t, b, f150Page)
 		}
 		for _, from := range []string{f150Page, "/vehicles"} {
-			p := openReceipt(t, b, b.Get(from), "1001")
+			p := openCustomerReceipt(t, b, b.Get(from), "1001")
 			if got := sheetText(t, p); !strings.Contains(got, "Customer Dee Rowan Vehicle Ford F-150 Odometer —") || strings.Contains(got, "Plate") {
-				t.Errorf("the receipt opened from %s (archived %v) reads:\n%s", from, archived, got)
+				t.Errorf("the customer receipt opened from %s (archived %v) reads:\n%s", from, archived, got)
 			}
 			if back := followLink(t, b, p, "← Back"); back.Path != from {
-				t.Errorf("← Back on the receipt opened from %s leads to %s", from, back.Path)
+				t.Errorf("← Back on the customer receipt opened from %s leads to %s", from, back.Path)
 			}
 		}
 	}
 
-	for _, missing := range []string{"/jobs/999/receipt", "/vehicles/999/jobs/1001/receipt", "/vehicles/" + idOf(f150Page) + "/jobs/abc/receipt"} {
+	for _, missing := range []string{"/jobs/999/customer-receipt", "/vehicles/999/jobs/1001/customer-receipt", "/vehicles/" + idOf(f150Page) + "/jobs/abc/customer-receipt"} {
 		if p := b.Follow(missing); p.Status != http.StatusNotFound {
 			t.Errorf("%s got status %d, want 404", missing, p.Status)
 		}
