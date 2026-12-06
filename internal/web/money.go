@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"slices"
 	"strconv"
+	"time"
 
 	"garage/internal/records"
 )
@@ -64,10 +66,23 @@ type barPair struct {
 // bar is where one bar of the chart starts from the top, and its height.
 type bar struct{ Y, Height int }
 
+// yearSpans lays out all time's chart: a span for each of years, oldest
+// first, with its totals from spans or none.
+func yearSpans(spans []records.Span, years []int) []records.Span {
+	laid := make([]records.Span, len(years))
+	for i, y := range years {
+		laid[i].Start = time.Date(y, time.January, 1, 0, 0, 0, 0, time.UTC)
+		if j := slices.IndexFunc(spans, func(s records.Span) bool { return s.Start.Equal(laid[i].Start) }); j >= 0 {
+			laid[i] = spans[j]
+		}
+	}
+	return laid
+}
+
 // drawChart scales the bars to the largest amount on the chart. label is the
 // layout of the text under a pair, and name the layout of the period in its
 // name.
-func drawChart(bars []records.Bar, label, name string) []barPair {
+func drawChart(bars []records.Span, label, name string) []barPair {
 	var top records.Cents
 	for _, b := range bars {
 		top = max(top, b.Charged, b.Spent)
@@ -111,10 +126,10 @@ func (s *Server) moneyPage(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case q == "all":
 		page.AllTime, page.Period = true, "all time"
-		page.Money, err = s.records.MoneyAllTime(r.Context(), thisYear)
+		page.Money, err = s.records.MoneyAllTime(r.Context())
 	case isYear:
 		page.Period = strconv.Itoa(year)
-		page.Money, err = s.records.MoneyIn(r.Context(), year, thisYear)
+		page.Money, err = s.records.MoneyIn(r.Context(), year)
 	default:
 		http.NotFound(w, r)
 		return
@@ -123,14 +138,18 @@ func (s *Server) moneyPage(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	for _, y := range page.Years {
+	// The picker lists this year and every year that has a job, newest first.
+	years := slices.Concat(page.YearsWithJobs, []int{thisYear})
+	slices.Sort(years)
+	years = slices.Compact(years)
+	for _, y := range slices.Backward(years) {
 		page.Picker = append(page.Picker, periodLink{Label: strconv.Itoa(y), Path: fmt.Sprintf("%s?year=%d", moneyPath, y), Shown: !page.AllTime && y == year})
 	}
 	page.Picker = append(page.Picker, periodLink{Label: "All time", Path: moneyPath + "?year=all", Shown: page.AllTime})
 	if page.AllTime {
-		page.Chart = drawChart(page.Bars, "2006", "2006")
+		page.Chart = drawChart(yearSpans(page.Spans, years), "2006", "2006")
 	} else {
-		page.Chart = drawChart(page.Bars, "Jan", "Jan 2006")
+		page.Chart = drawChart(page.Spans, "Jan", "Jan 2006")
 	}
 	s.render(w, r, http.StatusOK, "money", page)
 }
