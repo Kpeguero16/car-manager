@@ -29,8 +29,8 @@ type moneyPage struct {
 	// Period names the period in the totals: "2026" or "all time".
 	Period  string
 	AllTime bool
-	Picker []periodLink
-	Chart  []barPair
+	Picker  []periodLink
+	Chart   []barPair
 }
 
 // periodLink is one period in the picker, with the address that shows it.
