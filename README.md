@@ -147,6 +147,6 @@ Run every test:
 go test ./...
 ```
 
-Tests start the whole app on an empty temporary folder and set its clock. Most send HTTP requests and read the pages that come back. One drives headless Chrome through setup, sign-out, sign-in, adding vehicles, the search box, the job form, attaching a parts receipt, the form and filter on "All jobs", and editing a job. Another checks the "show archived" switch. They skip when Chrome is missing, except in CI, where they fail. The parts receipt tests upload the sample files in `internal/app/testdata/parts-receipts`, and they skip when `vipsthumbnail` is missing, except in CI.
+Tests start the whole app on an empty temporary folder and set its clock. Most send HTTP requests and read the pages that come back. One drives headless Chrome through setup, sign-out, sign-in, adding vehicles, the search box, the job form, attaching a parts receipt, the form and filter on "All jobs", and editing a job. Another checks the "show archived" switch. They skip when Chrome is missing, except in CI, where they fail. The parts receipt tests upload the sample files in `internal/app/testdata/parts-receipts`. Without `vipsthumbnail` they skip, and the browser test leaves out its check of the saved photos, except in CI, where both fail.
 
 On every pull request, GitHub Actions runs the tests, `gofmt`, `go vet`, and a gocritic check for variables that hide an imported package. They run in the Debian 13 Go image, and each run first installs Chromium, which stands in for Chrome, and the tools for converting parts receipts.

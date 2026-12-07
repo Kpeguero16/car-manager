@@ -8,48 +8,62 @@ import (
 )
 
 // PartsReceipt is a photo of what the mechanic paid for parts, attached to a
-// job. The file is kept in the receipts folder under a name the app gave it.
+// job. The file is kept in the parts receipts folder under a name the app
+// gave it.
 type PartsReceipt struct {
 	ID int64
 	// Job is the number of the job it is attached to.
 	Job int64
-	// File is the name the app stored it under.
-	File string
-	// Name is the file's name as he uploaded it.
-	Name string
+	// StoredName is the name the app stored the file under.
+	StoredName string
+	// UploadedName is the file's name as he uploaded it.
+	UploadedName string
 }
 
 // ErrNoPartsReceipt is returned for a parts receipt that does not exist.
 var ErrNoPartsReceipt = errors.New("records: no such parts receipt")
 
-// AddPartsReceipt attaches the stored file to the job with the given number.
-// name is the file's name as uploaded. It returns ErrArchivedJob for a job on
-// an archived vehicle and ErrNoJob when there is no such job.
-func (r *Records) AddPartsReceipt(ctx context.Context, number int64, file, name string) error {
-	err := r.addPartsReceipt(ctx, number, file, name)
+// partsReceiptColumns are the columns a PartsReceipt is read from, in the
+// order scanPartsReceipt reads them.
+const partsReceiptColumns = "id, job_id, file, name"
+
+// scanPartsReceipt reads one row of partsReceiptColumns.
+func scanPartsReceipt(row interface{ Scan(...any) error }) (PartsReceipt, error) {
+	var p PartsReceipt
+	err := row.Scan(&p.ID, &p.Job, &p.StoredName, &p.UploadedName)
+	return p, err
+}
+
+// AddPartsReceipt attaches the stored file p names to job p.Job. Its ID is
+// ignored. It returns ErrArchivedJob for a job on an archived vehicle and
+// ErrNoJob when there is no such job.
+func (r *Records) AddPartsReceipt(ctx context.Context, p PartsReceipt) error {
+	err := r.addPartsReceipt(ctx, p)
 	if err != nil && !errors.Is(err, ErrNoJob) && !errors.Is(err, ErrArchivedJob) {
-		return fmt.Errorf("records: add a parts receipt to job %d: %w", number, err)
+		return fmt.Errorf("records: add a parts receipt to job %d: %w", p.Job, err)
 	}
 	return err
 }
 
-func (r *Records) addPartsReceipt(ctx context.Context, number int64, file, name string) error {
+func (r *Records) addPartsReceipt(ctx context.Context, p PartsReceipt) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 	var found int
-	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM jobs WHERE id = ?", number).Scan(&found); err != nil {
+	var archived bool
+	if err := tx.QueryRowContext(ctx,
+		"SELECT COUNT(*), COALESCE(MAX(v.archived), 0) FROM jobs j JOIN vehicles v ON v.id = j.vehicle_id WHERE j.id = ?", p.Job).Scan(&found, &archived); err != nil {
 		return err
 	}
 	if found == 0 {
 		return ErrNoJob
 	}
-	if err := checkJobTakesChanges(ctx, tx, number); err != nil {
-		return err
+	if archived {
+		return ErrArchivedJob
 	}
-	if _, err := tx.ExecContext(ctx, "INSERT INTO parts_receipts (job_id, file, name) VALUES (?, ?, ?)", number, file, name); err != nil {
+	if _, err := tx.ExecContext(ctx, "INSERT INTO parts_receipts (job_id, file, name) VALUES (?, ?, ?)", p.Job, p.StoredName, p.UploadedName); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -58,23 +72,28 @@ func (r *Records) addPartsReceipt(ctx context.Context, number int64, file, name 
 // PartsReceipts returns the job's parts receipts in the order they were
 // attached.
 func (r *Records) PartsReceipts(ctx context.Context, number int64) ([]PartsReceipt, error) {
-	rows, err := r.db.QueryContext(ctx, "SELECT id, job_id, file, name FROM parts_receipts WHERE job_id = ? ORDER BY id", number)
+	list, err := r.partsReceipts(ctx, number)
 	if err != nil {
 		return nil, fmt.Errorf("records: list the parts receipts of job %d: %w", number, err)
+	}
+	return list, nil
+}
+
+func (r *Records) partsReceipts(ctx context.Context, number int64) ([]PartsReceipt, error) {
+	rows, err := r.db.QueryContext(ctx, "SELECT "+partsReceiptColumns+" FROM parts_receipts WHERE job_id = ? ORDER BY id", number)
+	if err != nil {
+		return nil, err
 	}
 	defer rows.Close()
 	var list []PartsReceipt
 	for rows.Next() {
-		var p PartsReceipt
-		if err := rows.Scan(&p.ID, &p.Job, &p.File, &p.Name); err != nil {
-			return nil, fmt.Errorf("records: list the parts receipts of job %d: %w", number, err)
+		p, err := scanPartsReceipt(rows)
+		if err != nil {
+			return nil, err
 		}
 		list = append(list, p)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("records: list the parts receipts of job %d: %w", number, err)
-	}
-	return list, nil
+	return list, rows.Err()
 }
 
 // PartsReceipt returns the parts receipt with the given ID, or
@@ -90,8 +109,7 @@ func (r *Records) PartsReceipt(ctx context.Context, id int64) (PartsReceipt, err
 func readPartsReceipt(ctx context.Context, db interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }, id int64) (PartsReceipt, error) {
-	var p PartsReceipt
-	err := db.QueryRowContext(ctx, "SELECT id, job_id, file, name FROM parts_receipts WHERE id = ?", id).Scan(&p.ID, &p.Job, &p.File, &p.Name)
+	p, err := scanPartsReceipt(db.QueryRowContext(ctx, "SELECT "+partsReceiptColumns+" FROM parts_receipts WHERE id = ?", id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return p, ErrNoPartsReceipt
 	}
@@ -129,8 +147,7 @@ func (r *Records) removePartsReceipt(ctx context.Context, id int64) error {
 	return tx.Commit()
 }
 
-// partsReceiptFiles returns the names of the files of the job's parts
-// receipts.
+// partsReceiptFiles returns the stored names of the job's parts receipts.
 func partsReceiptFiles(ctx context.Context, tx *sql.Tx, number int64) ([]string, error) {
 	rows, err := tx.QueryContext(ctx, "SELECT file FROM parts_receipts WHERE job_id = ? ORDER BY id", number)
 	if err != nil {

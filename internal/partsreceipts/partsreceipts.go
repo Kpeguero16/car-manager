@@ -1,5 +1,5 @@
 // Package partsreceipts keeps the parts receipt files. It checks an uploaded
-// file, converts it and stores it in the receipts folder, and it opens and
+// file, converts it and stores it in the parts receipts folder, and it opens and
 // removes the stored files. The records of which job has which file are in
 // the records package.
 //
@@ -33,40 +33,54 @@ const LongSide = 2000
 // the file.
 const timeLimit = 2 * time.Minute
 
-// Problem says why the app refused a file or could not read it, in words for
-// the mechanic, such as "it is over 25 MB".
-type Problem struct{ Reason string }
-
-func (p *Problem) Error() string { return p.Reason }
-
-var (
-	errNotAPhoto  = &Problem{"it isn't a JPEG, PNG or HEIC photo"}
-	errTooBig     = &Problem{"it is over 25 MB"}
-	errUnreadable = &Problem{"the app couldn't read it as a photo"}
+// The reasons the app gives for leaving a file out. The browser shows the
+// same words when it leaves a file out before sending.
+const (
+	ReasonNotAPhoto  = "it isn't a JPEG, PNG or HEIC photo"
+	ReasonTooBig     = "it is over 25 MB"
+	reasonUnreadable = "the app couldn't read it as a photo"
+	reasonNotStored  = "the app couldn't store it, so try it again"
 )
 
-// TooBig is the *Problem for a file over MaxSize, for a caller that knows the
-// size before reading the file.
-var TooBig error = errTooBig
+// Accept is the file types a file field offers: the photo types by their
+// media types and their usual names.
+const Accept = "image/jpeg,image/png,image/heic,image/heif,.jpg,.jpeg,.png,.heic,.heif"
 
-// Folder is the receipts folder.
+// Problem is a file the app left out, with the sentence the mechanic reads,
+// such as "Skipped notes.jpg: it isn't a JPEG, PNG or HEIC photo."
+type Problem struct{ Message string }
+
+func (p *Problem) Error() string { return p.Message }
+
+// skipped is the *Problem for the file named name, left out for reason.
+func skipped(name, reason string) *Problem {
+	return &Problem{fmt.Sprintf("Skipped %s: %s.", name, reason)}
+}
+
+// NotStored is the *Problem for a file the app checked but couldn't store,
+// such as when the disk is full.
+func NotStored(name string) *Problem { return skipped(name, reasonNotStored) }
+
+// Folder is the parts receipts folder.
 type Folder struct {
 	dir string
 }
 
-// Open returns the receipts folder at dir, and creates it if it is missing.
+// Open returns the parts receipts folder at dir, and creates it if it is
+// missing.
 func Open(dir string) (*Folder, error) {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
-		return nil, fmt.Errorf("partsreceipts: make the receipts folder: %w", err)
+		return nil, fmt.Errorf("partsreceipts: make the parts receipts folder: %w", err)
 	}
 	return &Folder{dir: dir}, nil
 }
 
 // Add checks the uploaded file, converts it and stores it, and returns the
-// name it is stored under. A photo is stored as a JPEG of at most LongSide
-// pixels on its long side, turned upright by its orientation tag. Add
-// returns a *Problem when it refuses the file or cannot read it.
-func (f *Folder) Add(ctx context.Context, upload io.Reader) (string, error) {
+// name it is stored under. name is the file's name as uploaded, for the
+// message. A photo is stored as a JPEG of at most LongSide pixels on its long
+// side, turned upright by its orientation tag. Add returns a *Problem when it
+// refuses the file or cannot read it.
+func (f *Folder) Add(ctx context.Context, name string, upload io.Reader) (string, error) {
 	// The tool reads the upload from a file whose name the app made, so no
 	// name he chose reaches its command line.
 	in, err := os.CreateTemp("", "parts-receipt-*")
@@ -82,31 +96,32 @@ func (f *Folder) Add(ctx context.Context, upload io.Reader) (string, error) {
 		return "", fmt.Errorf("partsreceipts: keep the upload: %w", err)
 	}
 	if n > MaxSize {
-		return "", errTooBig
+		return "", skipped(name, ReasonTooBig)
 	}
 	head, err := readHead(in.Name())
 	if err != nil {
 		return "", fmt.Errorf("partsreceipts: read the upload: %w", err)
 	}
 	if !isPhoto(head) {
-		return "", errNotAPhoto
+		return "", skipped(name, ReasonNotAPhoto)
 	}
 
-	name, err := newName()
+	stored, err := newName()
 	if err != nil {
 		return "", err
 	}
-	out := filepath.Join(f.dir, name)
-	if err := convertPhoto(ctx, in.Name(), out); err != nil {
+	out := filepath.Join(f.dir, stored)
+	if !convertPhoto(ctx, in.Name(), out) {
 		os.Remove(out)
-		return "", err
+		return "", skipped(name, reasonUnreadable)
 	}
-	return name, nil
+	return stored, nil
 }
 
-// convertPhoto runs vipsthumbnail on the photo in, and writes the JPEG to
-// out. Any failure means the photo could not be read.
-func convertPhoto(ctx context.Context, in, out string) error {
+// convertPhoto runs vipsthumbnail on the photo in, writes the JPEG to out
+// and reports whether it worked. Any failure means the photo could not be
+// read.
+func convertPhoto(ctx context.Context, in, out string) bool {
 	ctx, cancel := context.WithTimeout(ctx, timeLimit)
 	defer cancel()
 	// "2000x2000>" fits the photo in that square and never makes it bigger.
@@ -122,14 +137,14 @@ func convertPhoto(ctx context.Context, in, out string) error {
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
 		slog.Warn("vipsthumbnail could not convert a parts receipt", "err", err, "stderr", stderr.String())
-		return errUnreadable
+		return false
 	}
 	head, err := readHead(out)
 	if err != nil || !bytes.HasPrefix(head, jpegMagic) {
 		slog.Warn("vipsthumbnail wrote no JPEG for a parts receipt", "err", err)
-		return errUnreadable
+		return false
 	}
-	return nil
+	return true
 }
 
 // readHead returns the first bytes of the file at path, enough to tell its
@@ -198,7 +213,7 @@ func newName() (string, error) {
 // the app did not make.
 func (f *Folder) path(name string) (string, error) {
 	if !storedName.MatchString(name) {
-		return "", fmt.Errorf("partsreceipts: %q is not the name of a stored file", name)
+		return "", fmt.Errorf("%q is not the name of a stored file", name)
 	}
 	return filepath.Join(f.dir, name), nil
 }
@@ -207,7 +222,7 @@ func (f *Folder) path(name string) (string, error) {
 func (f *Folder) Open(name string) (*os.File, error) {
 	path, err := f.path(name)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("partsreceipts: open: %w", err)
 	}
 	file, err := os.Open(path)
 	if err != nil {

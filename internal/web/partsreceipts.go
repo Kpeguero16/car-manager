@@ -20,8 +20,53 @@ import (
 const partsReceiptField = "parts_receipt"
 
 // maxUpload is the most one form may send. Each file is at most
-// partsreceipts.MaxSize, and the browser checks that before sending.
+// partsreceipts.MaxSize.
 const maxUpload = 250 << 20
+
+// maxChosen is the most the browser lets the files on one form add up to.
+// It stays under maxUpload, which also counts the form's other fields, so
+// the server never refuses a job he typed because of its files.
+const maxChosen = 240 << 20
+
+// partsReceiptsSuffix ends the address of a job's parts receipts, after the
+// job's address.
+const partsReceiptsSuffix = "/parts-receipts"
+
+// partsReceiptFile is the address of a parts receipt's stored file, and
+// partsReceiptFilePrefix is that address without the ID.
+const (
+	partsReceiptFilePrefix = "/parts-receipts/"
+	partsReceiptFile       = partsReceiptFilePrefix + "{partsReceipt}"
+)
+
+// fileField is the button that picks parts receipts, with what the browser
+// needs to check each file before sending: the same limits and reasons as
+// the server.
+type fileField struct {
+	Label     string
+	Accept    string
+	MaxSize   int
+	MaxChosen int
+	NotAPhoto string
+	TooBig    string
+	TooMuch   string
+}
+
+// newFileField is the file field whose button says "+ " and label.
+func newFileField(label string) fileField {
+	return fileField{
+		Label:     label,
+		Accept:    partsreceipts.Accept,
+		MaxSize:   partsreceipts.MaxSize,
+		MaxChosen: maxChosen,
+		NotAPhoto: partsreceipts.ReasonNotAPhoto,
+		TooBig:    partsreceipts.ReasonTooBig,
+		TooMuch:   fmt.Sprintf("the files on one save can't add up to more than %d MB, so add it later", maxChosen>>20),
+	}
+}
+
+// FileField is the job form's field for parts receipts.
+func (*jobForm) FileField() fileField { return newFileField("Parts receipt") }
 
 // partsReceiptsPanel is a job's parts receipts, shown in place of the job
 // form. Shown is the one opened full size, or nil for all of them.
@@ -43,6 +88,15 @@ type partsReceiptsPanel struct {
 	Skipped []string
 }
 
+// FileField is the panel's field for adding parts receipts.
+func (*partsReceiptsPanel) FileField() fileField { return newFileField("Add photos") }
+
+// FileURL is the address of the stored file of the parts receipt with the
+// given ID.
+func (*partsReceiptsPanel) FileURL(id int64) string {
+	return partsReceiptFilePrefix + strconv.FormatInt(id, 10)
+}
+
 // partsReceiptsCell is the "Parts receipts" cell of a job row: how many the
 // job has, leading to them.
 type partsReceiptsCell struct {
@@ -51,23 +105,34 @@ type partsReceiptsCell struct {
 	Archived bool
 }
 
+// partsReceiptsPath is the address of the parts receipts of the job with
+// the given number, as opened from the scope's page.
+func (sc jobScope) partsReceiptsPath(number int64) string {
+	return sc.jobPath(number) + partsReceiptsSuffix
+}
+
+// partsReceiptsCell is the "Parts receipts" cell of a job's row on the
+// scope's page. archived is true when the job's vehicle is archived.
+func (sc jobScope) partsReceiptsCell(j records.Job, archived bool) partsReceiptsCell {
+	return partsReceiptsCell{Path: sc.partsReceiptsPath(j.Number), Count: j.PartsReceipts, Archived: archived}
+}
+
 // PartsReceiptsCell is the "Parts receipts" cell of job j's row on the
 // vehicle's page.
 func (p vehicleJobsPage) PartsReceiptsCell(j records.Job) partsReceiptsCell {
-	sc := jobScope{vehicle: p.Vehicle}
-	return partsReceiptsCell{Path: sc.jobPath(j.Number) + "/parts-receipts", Count: j.PartsReceipts, Archived: p.Vehicle.Archived}
+	return p.scope.partsReceiptsCell(j, p.Vehicle.Archived)
 }
 
 // PartsReceiptsCell is the "Parts receipts" cell of job j's row on "All
 // jobs".
-func (allJobsPage) PartsReceiptsCell(j records.VehicleJob) partsReceiptsCell {
-	return partsReceiptsCell{Path: jobScope{}.jobPath(j.Number) + "/parts-receipts", Count: j.PartsReceipts, Archived: j.Vehicle.Archived}
+func (p allJobsPage) PartsReceiptsCell(j records.VehicleJob) partsReceiptsCell {
+	return p.scope.partsReceiptsCell(j.Job, j.Vehicle.Archived)
 }
 
-// partsReceiptRoutes serves a job's parts receipts, at the job's address on
-// the vehicle's page and on "All jobs", and each stored file.
+// partsReceiptRoutes serves the parts receipts of the job at path: on the
+// vehicle's page or on "All jobs".
 func (s *Server) partsReceiptRoutes(path string) {
-	path += "/parts-receipts"
+	path += partsReceiptsSuffix
 	s.mux.Handle("GET "+path, s.signedIn(http.HandlerFunc(s.partsReceiptsPage)))
 	s.mux.Handle("POST "+path, s.signedIn(http.HandlerFunc(s.addPartsReceipts)))
 	s.mux.Handle("GET "+path+"/{partsReceipt}", s.signedIn(http.HandlerFunc(s.partsReceiptPage)))
@@ -75,12 +140,9 @@ func (s *Server) partsReceiptRoutes(path string) {
 	s.mux.Handle("POST "+path+"/{partsReceipt}/remove", s.signedIn(http.HandlerFunc(s.removePartsReceipt)))
 }
 
-// partsReceiptFile is the address of a parts receipt's stored file.
-const partsReceiptFile = "/parts-receipts/{partsReceipt}"
-
-// parseUpload reads a form that may carry parts receipts. It answers 400 and
-// returns false when the form can't be read. The caller removes the
-// uploaded files with doneUpload.
+// parseUpload reads a form that may carry parts receipts. It answers with
+// an error and returns false when the form can't be read, which saves
+// nothing. The caller removes the uploaded files with doneUpload.
 func parseUpload(w http.ResponseWriter, r *http.Request) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, maxUpload)
 	err := r.ParseMultipartForm(8 << 20)
@@ -89,7 +151,7 @@ func parseUpload(w http.ResponseWriter, r *http.Request) bool {
 	}
 	var tooBig *http.MaxBytesError
 	if errors.As(err, &tooBig) {
-		http.Error(w, "These files are too big to send at once. Attach fewer at a time.", http.StatusRequestEntityTooLarge)
+		http.Error(w, fmt.Sprintf("The files on this save add up to more than %d MB, so the app saved nothing. Go back, attach fewer files, and save again.", maxUpload>>20), http.StatusRequestEntityTooLarge)
 		return false
 	}
 	http.Error(w, "The app could not read this form.", http.StatusBadRequest)
@@ -111,42 +173,50 @@ func uploads(r *http.Request) []*multipart.FileHeader {
 	return r.MultipartForm.File[partsReceiptField]
 }
 
-// attach stores the uploaded files and attaches them to the job with the
-// given number. It skips a file the app refuses or can't read, and returns
-// a message for each one that names it and says why.
-func (s *Server) attach(ctx context.Context, number int64, files []*multipart.FileHeader) ([]string, error) {
+// attachPartsReceipts stores the uploaded files and attaches them to the
+// job with the given number, and returns how many it attached. It skips a
+// file the app refuses, can't read or can't store, and returns a message for
+// each one that names it and says why. It returns ErrArchivedJob or ErrNoJob
+// when the job takes no parts receipts.
+func (s *Server) attachPartsReceipts(ctx context.Context, number int64, files []*multipart.FileHeader) (int, []string, error) {
+	attached := 0
 	var skipped []string
 	for _, fh := range files {
 		name := uploadName(fh.Filename)
-		stored, err := s.store(ctx, fh)
+		stored, err := s.storePartsReceipt(ctx, name, fh)
+		if err == nil {
+			err = s.records.AddPartsReceipt(ctx, records.PartsReceipt{Job: number, StoredName: stored, UploadedName: name})
+			if err != nil {
+				s.removeFiles(stored)
+			}
+		}
 		var problem *partsreceipts.Problem
-		if errors.As(err, &problem) {
-			skipped = append(skipped, fmt.Sprintf("Skipped %s: %s.", name, problem.Reason))
-			continue
-		}
-		if err != nil {
-			return skipped, err
-		}
-		if err := s.records.AddPartsReceipt(ctx, number, stored, name); err != nil {
-			s.removeFiles(stored)
-			return skipped, err
+		switch {
+		case err == nil:
+			attached++
+		case errors.Is(err, records.ErrArchivedJob), errors.Is(err, records.ErrNoJob):
+			return attached, skipped, err
+		case errors.As(err, &problem):
+			skipped = append(skipped, problem.Message)
+		default:
+			// The job is saved, so the page goes on and says which file
+			// is missing.
+			slog.Error("a parts receipt could not be stored", "job", number, "err", err)
+			skipped = append(skipped, partsreceipts.NotStored(name).Message)
 		}
 	}
-	return skipped, nil
+	return attached, skipped, nil
 }
 
-// store checks, converts and stores one uploaded file, and returns the name
-// it is stored under.
-func (s *Server) store(ctx context.Context, fh *multipart.FileHeader) (string, error) {
-	if fh.Size > partsreceipts.MaxSize {
-		return "", partsreceipts.TooBig
-	}
+// storePartsReceipt checks, converts and stores one uploaded file, and
+// returns the name it is stored under. name is the file's name as uploaded.
+func (s *Server) storePartsReceipt(ctx context.Context, name string, fh *multipart.FileHeader) (string, error) {
 	f, err := fh.Open()
 	if err != nil {
 		return "", err
 	}
 	defer f.Close()
-	return s.files.Add(ctx, f)
+	return s.partsReceiptFiles.Add(ctx, name, f)
 }
 
 // uploadName is a file's name as he uploaded it, as the app shows it.
@@ -162,10 +232,10 @@ func uploadName(name string) string {
 }
 
 // removeFiles deletes stored files whose records are gone. A file it can't
-// delete is only taken up space, so it is logged and the page goes on.
+// delete only takes up space, so it is logged and the page goes on.
 func (s *Server) removeFiles(files ...string) {
-	if err := s.files.Remove(files...); err != nil {
-		slog.Error("a parts receipt file was left in the receipts folder", "err", err)
+	if err := s.partsReceiptFiles.Remove(files...); err != nil {
+		slog.Error("a parts receipt file was left in the parts receipts folder", "err", err)
 	}
 }
 
@@ -205,15 +275,20 @@ func takeSkipped(w http.ResponseWriter, r *http.Request) []string {
 
 // panelPath is the address of the job's parts receipts, as opened from the
 // page its row is on.
-func (j openJob) panelPath() string { return j.path() + "/parts-receipts" }
+func (j openJob) panelPath() string { return j.scope.partsReceiptsPath(j.Number) }
 
 // showPanel shows the job's parts receipts in place of the job form, with
-// shown opened full size, or all of them when shown is nil.
-func (s *Server) showPanel(w http.ResponseWriter, r *http.Request, j openJob, shown *records.PartsReceipt) {
+// shown opened full size, or all of them when shown is nil. skipped says
+// which files were just left out, and is nil after a redirect, when the
+// browser carries them.
+func (s *Server) showPanel(w http.ResponseWriter, r *http.Request, status int, j openJob, shown *records.PartsReceipt, skipped []string) {
 	list, err := s.records.PartsReceipts(r.Context(), j.Number)
 	if err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	if skipped == nil {
+		skipped = takeSkipped(w, r)
 	}
 	panel := &partsReceiptsPanel{
 		Job:       j.VehicleJob,
@@ -223,9 +298,9 @@ func (s *Server) showPanel(w http.ResponseWriter, r *http.Request, j openJob, sh
 		Path:      j.panelPath(),
 		Done:      j.scope.back(),
 		Archived:  j.Vehicle.Archived,
-		Skipped:   takeSkipped(w, r),
+		Skipped:   skipped,
 	}
-	j.render(s, w, r, http.StatusOK, partsReceiptsEntry(panel))
+	j.render(s, w, r, status, partsReceiptsEntry(panel))
 }
 
 // partsReceiptsPage shows the job's parts receipts.
@@ -234,33 +309,28 @@ func (s *Server) partsReceiptsPage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	s.showPanel(w, r, j, nil)
+	s.showPanel(w, r, http.StatusOK, j, nil, nil)
 }
 
 // partsReceiptPage shows one of the job's parts receipts full size.
 func (s *Server) partsReceiptPage(w http.ResponseWriter, r *http.Request) {
-	j, ok := s.pickedJob(w, r)
+	j, p, ok := s.pickedJobPartsReceipt(w, r)
 	if !ok {
 		return
 	}
-	p, ok := s.pickedPartsReceipt(w, r, j.Number)
-	if !ok {
-		return
-	}
-	s.showPanel(w, r, j, &p)
+	s.showPanel(w, r, http.StatusOK, j, &p, nil)
 }
 
-// pickedPartsReceipt reads the parts receipt named in the address. With a job
-// number other than 0, it must be on that job. It answers 404 and returns
-// false when there is no such parts receipt.
-func (s *Server) pickedPartsReceipt(w http.ResponseWriter, r *http.Request, number int64) (records.PartsReceipt, bool) {
+// pickedPartsReceipt reads the parts receipt named in the address. It
+// answers 404 and returns false when there is no such parts receipt.
+func (s *Server) pickedPartsReceipt(w http.ResponseWriter, r *http.Request) (records.PartsReceipt, bool) {
 	id, err := strconv.ParseInt(r.PathValue("partsReceipt"), 10, 64)
 	if err != nil {
 		http.NotFound(w, r)
 		return records.PartsReceipt{}, false
 	}
 	p, err := s.records.PartsReceipt(r.Context(), id)
-	if errors.Is(err, records.ErrNoPartsReceipt) || (err == nil && number != 0 && p.Job != number) {
+	if errors.Is(err, records.ErrNoPartsReceipt) {
 		http.NotFound(w, r)
 		return records.PartsReceipt{}, false
 	}
@@ -271,8 +341,28 @@ func (s *Server) pickedPartsReceipt(w http.ResponseWriter, r *http.Request, numb
 	return p, true
 }
 
-// addPartsReceipts attaches the uploaded files to the job, and goes back to
-// its parts receipts.
+// pickedJobPartsReceipt reads the job and the parts receipt named in the
+// address. It answers 404 and returns false unless the parts receipt is on
+// that job.
+func (s *Server) pickedJobPartsReceipt(w http.ResponseWriter, r *http.Request) (openJob, records.PartsReceipt, bool) {
+	j, ok := s.pickedJob(w, r)
+	if !ok {
+		return j, records.PartsReceipt{}, false
+	}
+	p, ok := s.pickedPartsReceipt(w, r)
+	if !ok {
+		return j, p, false
+	}
+	if p.Job != j.Number {
+		http.NotFound(w, r)
+		return j, p, false
+	}
+	return j, p, true
+}
+
+// addPartsReceipts attaches the uploaded files to the job and goes back to
+// its parts receipts. When it attaches none and leaves some out, it shows
+// the parts receipts again with why, as a refused form.
 func (s *Server) addPartsReceipts(w http.ResponseWriter, r *http.Request) {
 	if !parseUpload(w, r) {
 		return
@@ -286,13 +376,16 @@ func (s *Server) addPartsReceipts(w http.ResponseWriter, r *http.Request) {
 		j.closed(s, w, r, http.StatusUnprocessableEntity)
 		return
 	}
-	skipped, err := s.attach(r.Context(), j.Number, uploads(r))
-	if errors.Is(err, records.ErrArchivedJob) {
+	attached, skipped, err := s.attachPartsReceipts(r.Context(), j.Number, uploads(r))
+	switch {
+	case errors.Is(err, records.ErrArchivedJob):
 		j.closed(s, w, r, http.StatusUnprocessableEntity)
 		return
-	}
-	if err != nil && !errors.Is(err, records.ErrNoJob) {
-		s.fail(w, r, err)
+	case errors.Is(err, records.ErrNoJob):
+		http.NotFound(w, r)
+		return
+	case attached == 0 && len(skipped) > 0:
+		s.showPanel(w, r, http.StatusUnprocessableEntity, j, nil, skipped)
 		return
 	}
 	keepSkipped(w, skipped)
@@ -302,11 +395,7 @@ func (s *Server) addPartsReceipts(w http.ResponseWriter, r *http.Request) {
 // removePartsReceiptPage asks to confirm removing a parts receipt, in place
 // of the job form.
 func (s *Server) removePartsReceiptPage(w http.ResponseWriter, r *http.Request) {
-	j, ok := s.pickedJob(w, r)
-	if !ok {
-		return
-	}
-	p, ok := s.pickedPartsReceipt(w, r, j.Number)
+	j, p, ok := s.pickedJobPartsReceipt(w, r)
 	if !ok {
 		return
 	}
@@ -314,7 +403,7 @@ func (s *Server) removePartsReceiptPage(w http.ResponseWriter, r *http.Request) 
 		j.closed(s, w, r, http.StatusOK)
 		return
 	}
-	ask := fmt.Sprintf("Remove the parts receipt %s from job %d?", p.Name, j.Number)
+	ask := fmt.Sprintf("Remove the parts receipt %s from job %d?", p.UploadedName, j.Number)
 	action := fmt.Sprintf("%s/%d/remove", j.panelPath(), p.ID)
 	j.render(s, w, r, http.StatusOK, questionEntry(&jobQuestion{Ask: ask, Action: action, Cancel: j.panelPath(), Button: "Remove parts receipt"}))
 }
@@ -322,11 +411,7 @@ func (s *Server) removePartsReceiptPage(w http.ResponseWriter, r *http.Request) 
 // removePartsReceipt removes a parts receipt and its file, and goes back to
 // the job's parts receipts.
 func (s *Server) removePartsReceipt(w http.ResponseWriter, r *http.Request) {
-	j, ok := s.pickedJob(w, r)
-	if !ok {
-		return
-	}
-	p, ok := s.pickedPartsReceipt(w, r, j.Number)
+	j, p, ok := s.pickedJobPartsReceipt(w, r)
 	if !ok {
 		return
 	}
@@ -340,18 +425,18 @@ func (s *Server) removePartsReceipt(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	default:
-		s.removeFiles(p.File)
+		s.removeFiles(p.StoredName)
 	}
 	http.Redirect(w, r, j.panelPath(), http.StatusSeeOther)
 }
 
 // servePartsReceipt sends a parts receipt's stored file.
 func (s *Server) servePartsReceipt(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.pickedPartsReceipt(w, r, 0)
+	p, ok := s.pickedPartsReceipt(w, r)
 	if !ok {
 		return
 	}
-	f, err := s.files.Open(p.File)
+	f, err := s.partsReceiptFiles.Open(p.StoredName)
 	if err != nil {
 		s.fail(w, r, err)
 		return

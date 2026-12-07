@@ -17,15 +17,25 @@ import (
 	"garage/internal/apptest"
 )
 
+// haveVips reports whether vipsthumbnail is here to convert photos. In CI it
+// must be, and the test fails without it.
+func haveVips(t *testing.T) bool {
+	t.Helper()
+	if _, err := exec.LookPath("vipsthumbnail"); err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatal("CI has no vipsthumbnail to convert photos")
+		}
+		return false
+	}
+	return true
+}
+
 // needsVips skips a test that converts photos when vipsthumbnail is
 // missing, except in CI, where it fails.
 func needsVips(t *testing.T) {
 	t.Helper()
-	if _, err := exec.LookPath("vipsthumbnail"); err != nil {
-		if os.Getenv("CI") == "" {
-			t.Skip("no vipsthumbnail to convert photos; install libvips-tools")
-		}
-		t.Fatal("CI has no vipsthumbnail to convert photos")
+	if !haveVips(t) {
+		t.Skip("no vipsthumbnail to convert photos; install libvips-tools")
 	}
 }
 
@@ -40,17 +50,10 @@ func sample(t *testing.T, file, name string) apptest.File {
 	return apptest.File{Name: name, Content: b}
 }
 
-// overLimit is a file one byte over 25 MB that starts like a JPEG.
-func overLimit(name string) apptest.File {
-	b := make([]byte, 25<<20+1)
-	copy(b, []byte{0xFF, 0xD8, 0xFF, 0xE0})
-	return apptest.File{Name: name, Content: b}
-}
-
-// stored returns the names of the files in the receipts folder.
+// stored returns the names of the files in the parts receipts folder.
 func stored(t *testing.T, a *apptest.App) []string {
 	t.Helper()
-	entries, err := os.ReadDir(filepath.Join(a.DataDir, app.ReceiptsFolder))
+	entries, err := os.ReadDir(filepath.Join(a.DataDir, app.PartsReceiptsFolder))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +126,7 @@ func TestPartsReceiptsSavedWithAJobAreStoredAsSmallUprightJPEGs(t *testing.T) {
 	}
 	files := stored(t, a)
 	if len(files) != 4 {
-		t.Fatalf("the receipts folder holds %q, want four files", files)
+		t.Fatalf("the parts receipts folder holds %q, want four files", files)
 	}
 	for _, f := range files {
 		if !strings.HasSuffix(f, ".jpg") || strings.Contains(f, "IMG") {
@@ -168,7 +171,7 @@ func TestARefusedOrUnreadablePartsReceiptIsSkippedAndTheJobIsSaved(t *testing.T)
 	oil := job{date: "2026-11-18", spent: "41.37", charged: "89", services: []string{"Oil change"}}
 	p := b.PostFiles(accordPage+"/jobs", oil.form(), "parts_receipt",
 		sample(t, "not-a-photo.jpg", "notes.jpg"),
-		overLimit("huge.jpg"),
+		sample(t, "over-25-mb.jpg", "huge.jpg"),
 		broken,
 		sample(t, "receipt.png", "scan.png"))
 	if p.Path != accordPage {
@@ -182,7 +185,7 @@ func TestARefusedOrUnreadablePartsReceiptIsSkippedAndTheJobIsSaved(t *testing.T)
 		t.Errorf("the job row's parts receipts read %q, want the one good file", got)
 	}
 	if files := stored(t, a); len(files) != 1 {
-		t.Errorf("the receipts folder holds %q, want only the good file", files)
+		t.Errorf("the parts receipts folder holds %q, want only the good file", files)
 	}
 	// The messages are about that save only.
 	b.Get(accordPage).Lacks(t, "Skipped")
@@ -197,7 +200,7 @@ func TestARefusedJobKeepsNoPartsReceiptsAndAsksForThemAgain(t *testing.T) {
 	}
 	p.Shows(t, "The job needs at least one service. Attach the parts receipts again.")
 	if files := stored(t, a); len(files) != 0 {
-		t.Errorf("the refused job left %q in the receipts folder", files)
+		t.Errorf("the refused job left %q in the parts receipts folder", files)
 	}
 }
 
@@ -252,7 +255,7 @@ func TestPartsReceiptsCanBeAddedToASavedJobOpenedAndRemoved(t *testing.T) {
 		t.Errorf("after removing scan.png the job shows %q", shown)
 	}
 	if files := stored(t, a); len(files) != 1 {
-		t.Errorf("after removing one, the receipts folder holds %q", files)
+		t.Errorf("after removing one, the parts receipts folder holds %q", files)
 	}
 	if p := b.Follow("/parts-receipts/" + id); p.Status != http.StatusNotFound {
 		t.Errorf("the removed parts receipt still returns %d", p.Status)
@@ -273,11 +276,11 @@ func TestDeletingAJobDeletesItsPartsReceiptFiles(t *testing.T) {
 	oil := job{date: "2026-11-18", services: []string{"Oil change"}}
 	b.PostFiles(accordPage+"/jobs", oil.form(), "parts_receipt", sample(t, "receipt.png", "scan.png"), sample(t, "wide.jpg", "wide.jpg"))
 	if files := stored(t, a); len(files) != 2 {
-		t.Fatalf("the receipts folder holds %q, want two files", files)
+		t.Fatalf("the parts receipts folder holds %q, want two files", files)
 	}
 	b.Post(accordPage+"/jobs/1001/delete", nil)
 	if files := stored(t, a); len(files) != 0 {
-		t.Errorf("after deleting the job the receipts folder still holds %q", files)
+		t.Errorf("after deleting the job the parts receipts folder still holds %q", files)
 	}
 }
 
@@ -317,6 +320,36 @@ func TestAnArchivedVehiclesPartsReceiptsCanBeOpenedButNotChanged(t *testing.T) {
 		t.Errorf("adding to an archived vehicle's job got status %d, want 422", p.Status)
 	}
 	if files := stored(t, b.App()); len(files) != 1 {
-		t.Errorf("the receipts folder holds %q, want only the first file", files)
+		t.Errorf("the parts receipts folder holds %q, want only the first file", files)
+	}
+}
+
+func TestAddingOnlyRefusedFilesToAJobShowsItsPartsReceiptsAgainWithWhy(t *testing.T) {
+	b, accordPage := vehicleWithJobs(t)
+	logJob(t, b, accordPage, job{date: "2026-11-18", services: []string{"Oil change"}})
+	panelPath := accordPage + "/jobs/1001/parts-receipts"
+	p := b.PostFiles(panelPath, nil, "parts_receipt", sample(t, "not-a-photo.jpg", "notes.jpg"))
+	if p.Status != http.StatusUnprocessableEntity || p.Path != panelPath {
+		t.Fatalf("adding only a refused file ended on %s with status %d, want the parts receipts and 422", p.Path, p.Status)
+	}
+	p.Shows(t, "Parts receipts", "Skipped notes.jpg: it isn't a JPEG, PNG or HEIC photo.", "No parts receipts on this job yet.")
+	// The message is about that upload only.
+	b.Get(panelPath).Lacks(t, "Skipped")
+}
+
+func TestAPartsReceiptTheAppCannotStoreIsSkippedAndTheJobIsSaved(t *testing.T) {
+	b, accordPage := vehicleWithJobs(t)
+	a := b.App()
+	// The app keeps each upload in the computer's temporary folder while it
+	// checks it. With that folder gone, the file can't be stored.
+	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "gone"))
+	oil := job{date: "2026-11-18", services: []string{"Oil change"}}
+	p := b.PostFiles(accordPage+"/jobs", oil.form(), "parts_receipt", sample(t, "receipt.png", "scan.png"))
+	if p.Path != accordPage || p.Status != http.StatusOK {
+		t.Fatalf("saving the job ended on %s with status %d", p.Path, p.Status)
+	}
+	p.Shows(t, "Saved job 1001: Oil change.", "Skipped scan.png: the app couldn't store it, so try it again.")
+	if files := stored(t, a); len(files) != 0 {
+		t.Errorf("the parts receipts folder holds %q", files)
 	}
 }

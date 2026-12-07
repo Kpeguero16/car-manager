@@ -69,7 +69,7 @@ var upgrades = []string{
 	// A service's reminder in months, or NULL for none. A vehicle that had
 	// the service is due once that long has passed.
 	`ALTER TABLE services ADD COLUMN reminder_months INTEGER CHECK (reminder_months > 0);`,
-	// A parts receipt is a file in the receipts folder, under the name the
+	// A parts receipt is a file in the parts receipts folder, under the name the
 	// app gave it, attached to one job. name is the file's name as he
 	// uploaded it.
 	`CREATE TABLE parts_receipts (

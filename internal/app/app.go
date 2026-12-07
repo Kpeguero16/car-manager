@@ -19,9 +19,9 @@ import (
 // DatabaseFile is the name of the database file in the data folder.
 const DatabaseFile = "garage.db"
 
-// ReceiptsFolder is the name of the folder beside the database that holds
-// the parts receipt files.
-const ReceiptsFolder = "receipts"
+// PartsReceiptsFolder is the name of the folder beside the database that
+// holds the parts receipt files.
+const PartsReceiptsFolder = "parts-receipts"
 
 // Config says where the app keeps its data and which clock it reads. DataDir
 // and Clock are required.
@@ -39,7 +39,7 @@ type App struct {
 }
 
 // New opens the database in cfg.DataDir, creating the folder, the file and
-// the receipts folder if they are missing, and upgrades the database.
+// the parts receipts folder if they are missing, and upgrades the database.
 func New(cfg Config) (*App, error) {
 	if err := os.MkdirAll(cfg.DataDir, 0o750); err != nil {
 		return nil, fmt.Errorf("make the data folder: %w", err)
@@ -48,7 +48,7 @@ func New(cfg Config) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	files, err := partsreceipts.Open(filepath.Join(cfg.DataDir, ReceiptsFolder))
+	files, err := partsreceipts.Open(filepath.Join(cfg.DataDir, PartsReceiptsFolder))
 	if err != nil {
 		r.Close()
 		return nil, err

@@ -73,7 +73,7 @@
         {{- end}}
       </div>
       <div class="e3">
-        {{- template "partsreceiptfield" "Parts receipt"}}
+        {{- template "partsreceiptfield" .FileField}}
         <span data-files>Photo of what you paid for parts. Optional. Drag files here, or add them to the job later.</span>
       </div>
       <p class="msg" role="alert" data-left hidden></p>
@@ -85,10 +85,12 @@
 {{- end}}
 
 {{/* The button that picks parts receipts, and its file field. The dot is
-     what the button says after "+". The browser checks each file's type
-     and size before sending, and the server checks again. */}}
+     a fileField: what the button says after "+", and the limits and
+     reasons the browser checks each file with before sending. The server
+     checks again. */}}
 {{define "partsreceiptfield"}}
-        <label class="btn">+ {{.}} <input class="vh" type="file" name="parts_receipt" multiple accept="image/jpeg,image/png,image/heic,image/heif,.jpg,.jpeg,.png,.heic,.heif"></label>
+        <label class="btn">+ {{.Label}} <input class="vh" type="file" name="parts_receipt" multiple accept="{{.Accept}}"
+          data-max-size="{{.MaxSize}}" data-max-chosen="{{.MaxChosen}}" data-not-a-photo="{{.NotAPhoto}}" data-too-big="{{.TooBig}}" data-too-much="{{.TooMuch}}"></label>
 {{- end}}
 
 {{/* A job's parts receipts, in place of the job form: all of them as
@@ -103,7 +105,7 @@
           <div class="dim">{{.Job.Date.Format "Jan 2, 2006"}}{{.OnVehicle}} · {{.Job.Work}} · spent {{.Job.Spent}}</div>
         </div>
         {{- if not .Archived}}
-        {{- template "partsreceiptfield" "Add photos"}}
+        {{- template "partsreceiptfield" .FileField}}
         {{- end}}
         <a class="btn pri" href="{{.Done}}">Done</a>
       </div>
@@ -113,12 +115,12 @@
       <p class="msg" role="alert" data-left hidden></p>
       {{- with .Shown}}
       <p><a href="{{$.Path}}">← All parts receipts for this job</a></p>
-      <div class="rbig"><img src="/parts-receipts/{{.ID}}" alt="{{.Name}}"></div>
+      <div class="rbig"><img src="{{$.FileURL .ID}}" alt="{{.UploadedName}}"></div>
       {{- else}}
       {{- if .List}}
       <div class="rgrid">
         {{- range .List}}
-        <div class="rcard"><a class="rthumb" href="{{$.Path}}/{{.ID}}"><img src="/parts-receipts/{{.ID}}" alt="Open {{.Name}}"></a><div class="cap"><span class="grow">{{.Name}}</span>{{if not $.Archived}}<a class="act" href="{{$.Path}}/{{.ID}}/remove">Remove</a>{{end}}</div></div>
+        <div class="rcard"><a class="rthumb" href="{{$.Path}}/{{.ID}}"><img src="{{$.FileURL .ID}}" alt="Open {{.UploadedName}}"></a><div class="cap"><span class="grow">{{.UploadedName}}</span>{{if not $.Archived}}<a class="act" href="{{$.Path}}/{{.ID}}/remove">Remove</a>{{end}}</div></div>
         {{- end}}
       </div>
       {{- else}}
@@ -135,7 +137,7 @@
 {{/* The question before deleting a job or removing a parts receipt, in
      place of the job form. */}}
 {{define "jobquestion"}}
-    <form class="entry ask" id="job-form" method="post" action="{{.Action}}">
+    <form class="entry ask" id="job-question" method="post" action="{{.Action}}">
       <p>{{.Ask}} You can't undo this.</p>
       <div class="row">
         <a class="btn" href="{{.Cancel}}">Cancel</a>

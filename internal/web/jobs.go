@@ -95,6 +95,8 @@ type vehicleJobsPage struct {
 	// SavedNumber is the number of a job just saved, whose row the page
 	// highlights, or 0.
 	SavedNumber int64
+
+	scope jobScope
 }
 
 // allJobsPage is "All jobs": Entry above every job on every vehicle.
@@ -106,6 +108,8 @@ type allJobsPage struct {
 	// SavedNumber is the number of a job just saved, whose row the page
 	// highlights, or 0.
 	SavedNumber int64
+
+	scope jobScope
 }
 
 // jobFormFrom reads the job form as the mechanic sent it to action. The
@@ -202,7 +206,7 @@ func (s *Server) addJob(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case sc.refuse(form, err):
-		againMessage(r, form)
+		askToAttachAgain(r, form)
 		s.renderJobs(w, r, http.StatusUnprocessableEntity, sc, sc.entry(form), 0)
 		return
 	case errors.Is(err, records.ErrNoVehicle):
@@ -213,7 +217,7 @@ func (s *Server) addJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.keepDate(w, form.Job.Date)
-	if !s.attachSent(w, r, number) {
+	if !s.attachFromJobForm(w, r, number) {
 		return
 	}
 	http.Redirect(w, r, sc.back()+"?saved="+strconv.FormatInt(number, 10), http.StatusSeeOther)
@@ -284,11 +288,13 @@ func (s *Server) jobRoutes() {
 	s.mux.Handle("GET "+partsReceiptFile, s.signedIn(http.HandlerFunc(s.servePartsReceipt)))
 }
 
-// attachSent attaches the parts receipts sent with the job form to the job
-// just saved, and keeps the messages about skipped files for the next page.
-// It answers with an error page and returns false when they can't be saved.
-func (s *Server) attachSent(w http.ResponseWriter, r *http.Request, number int64) bool {
-	skipped, err := s.attach(r.Context(), number, uploads(r))
+// attachFromJobForm attaches the parts receipts sent with the job form to
+// the job just saved, and keeps the messages about skipped files for the
+// next page. A file it can't attach is skipped with a message, as the job is
+// saved. It answers with an error page and returns false only when the job
+// takes no parts receipts, which a save that just worked rules out.
+func (s *Server) attachFromJobForm(w http.ResponseWriter, r *http.Request, number int64) bool {
+	_, skipped, err := s.attachPartsReceipts(r.Context(), number, uploads(r))
 	if err != nil {
 		s.fail(w, r, err)
 		return false
@@ -297,9 +303,9 @@ func (s *Server) attachSent(w http.ResponseWriter, r *http.Request, number int64
 	return true
 }
 
-// againMessage adds to a refused form's message that the files sent with it
-// were not kept, since a browser can't fill a file field in again.
-func againMessage(r *http.Request, form *jobForm) {
+// askToAttachAgain adds to a refused form's message that the files sent with
+// it were not kept, since a browser can't fill a file field in again.
+func askToAttachAgain(r *http.Request, form *jobForm) {
 	if n := len(uploads(r)); n > 0 {
 		form.Message += " Attach the parts receipts again."
 	}
@@ -392,7 +398,7 @@ func (s *Server) editJob(w http.ResponseWriter, r *http.Request) {
 		j.closed(s, w, r, http.StatusUnprocessableEntity)
 		return
 	case j.scope.refuse(form, err):
-		againMessage(r, form)
+		askToAttachAgain(r, form)
 		j.render(s, w, r, http.StatusUnprocessableEntity, j.editing(form))
 		return
 	case errors.Is(err, records.ErrNoJob), errors.Is(err, records.ErrNoVehicle):
@@ -402,7 +408,7 @@ func (s *Server) editJob(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	if !s.attachSent(w, r, j.Number) {
+	if !s.attachFromJobForm(w, r, j.Number) {
 		return
 	}
 	http.Redirect(w, r, j.scope.back()+"?saved="+strconv.FormatInt(j.Number, 10), http.StatusSeeOther)

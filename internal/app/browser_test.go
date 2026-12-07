@@ -47,7 +47,6 @@ func newChrome(t *testing.T) context.Context {
 // mechanic would: set up, sign out and in again, add vehicles, find one, log
 // jobs on it, log more on "All jobs" and filter them there, then edit a job.
 func TestInABrowserFromAnEmptyApp(t *testing.T) {
-	needsVips(t)
 	ctx := newChrome(t)
 	a := apptest.New(t)
 
@@ -225,8 +224,10 @@ func TestInABrowserFromAnEmptyApp(t *testing.T) {
 	}
 	for _, u := range requests {
 		// Chrome draws the date field's calendar icon from a data: address
-		// of its own, which carries the picture and fetches nothing.
-		if !strings.HasPrefix(u, a.URL+"/") && !strings.HasPrefix(u, "data:") {
+		// of its own, which carries the picture and fetches nothing. A
+		// blob: address on the app is a photo he picked, shown small from
+		// the browser's memory before it is sent.
+		if !strings.HasPrefix(u, a.URL+"/") && !strings.HasPrefix(u, "data:") && !strings.HasPrefix(u, "blob:"+a.URL+"/") {
 			t.Errorf("a page requested %s, which is not on the app", u)
 		}
 	}
@@ -371,7 +372,7 @@ func logJobsInChrome(t *testing.T, ctx context.Context, vehicleURL string) {
 		t.Fatal(err)
 	}
 	do(chromedp.SetUploadFiles(chromedp.CSS(`#job-form input[name="parts_receipt"]`), []string{photo, notes}))
-	waiting, err := chromedp.Run(ctx, chromedp.Evaluate[string](`[...document.querySelectorAll("#job-form .fchip > span")].map((s) => s.textContent).join(", ")
+	waiting, err := chromedp.Run(ctx, chromedp.Evaluate[string](`[...document.querySelectorAll("#job-form .fchip .fname")].map((s) => s.textContent).join(", ")
 		+ " | " + document.querySelector("#job-form [data-left]").textContent`))
 	if err != nil {
 		t.Fatal(err)
@@ -389,13 +390,16 @@ func logJobsInChrome(t *testing.T, ctx context.Context, vehicleURL string) {
 		files.items.add(new File([png], "dropped.png", { type: "image/png" }));
 		document.querySelector("main").dispatchEvent(new DragEvent("drop", { dataTransfer: files, bubbles: true, cancelable: true }));
 	})()`))
-	waiting, err = chromedp.Run(ctx, chromedp.Evaluate[string](`[...document.querySelectorAll("#job-form .fchip > span")].map((s) => s.textContent).join(", ")
+	waiting, err = chromedp.Run(ctx, chromedp.Evaluate[string](`[...document.querySelectorAll("#job-form .fchip .fname")].map((s) => s.textContent).join(", ")
 		+ " | " + document.querySelector('#job-form input[name="parts_receipt"]').files.length`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if waiting != "receipt.png, dropped.png | 2" {
 		t.Errorf("after dropping a photo the form reads %q, want both photos waiting", waiting)
+	}
+	if n, err := chromedp.Run(ctx, chromedp.Evaluate[int](`document.querySelectorAll("#job-form .fchip img").length`)); err != nil || n != 2 {
+		t.Errorf("the form shows %d of the two photos small (%v)", n, err)
 	}
 
 	// Enter in the empty service box saves, with the photos.
@@ -407,7 +411,9 @@ func logJobsInChrome(t *testing.T, ctx context.Context, vehicleURL string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if receipts != "2 parts receipts" {
+	// Without vipsthumbnail, outside CI, the app skips the photos, and the
+	// rest of the flow goes on.
+	if haveVips(t) && receipts != "2 parts receipts" {
 		t.Errorf("after saving with two photos the job's parts receipts read %q", receipts)
 	}
 }
