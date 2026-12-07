@@ -4,8 +4,10 @@
 package apptest
 
 import (
+	"bytes"
 	"html"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -142,6 +144,47 @@ func (b *Browser) PostFrom(origin, path string, form url.Values) Page {
 	return b.do(req)
 }
 
+// File is a file the browser attaches to a form, with the name the
+// mechanic's computer gives it.
+type File struct {
+	Name    string
+	Content []byte
+}
+
+// PostFiles submits a form with files attached to the field named field, as
+// a browser sends a form with a file field.
+func (b *Browser) PostFiles(path string, form url.Values, field string, files ...File) Page {
+	b.app.t.Helper()
+	var body bytes.Buffer
+	w := multipart.NewWriter(&body)
+	for name, values := range form {
+		for _, v := range values {
+			if err := w.WriteField(name, v); err != nil {
+				b.app.t.Fatal(err)
+			}
+		}
+	}
+	for _, f := range files {
+		part, err := w.CreateFormFile(field, f.Name)
+		if err != nil {
+			b.app.t.Fatal(err)
+		}
+		if _, err := part.Write(f.Content); err != nil {
+			b.app.t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		b.app.t.Fatal(err)
+	}
+	req, err := http.NewRequest(http.MethodPost, b.app.URL+path, &body)
+	if err != nil {
+		b.app.t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", w.FormDataContentType())
+	req.Header.Set("Origin", b.app.URL)
+	return b.do(req)
+}
+
 func (b *Browser) do(req *http.Request) Page {
 	b.app.t.Helper()
 	var cookies []string
@@ -235,3 +278,6 @@ func (b *Browser) Copy() *Browser {
 	c.client.Jar.SetCookies(u, b.client.Jar.Cookies(u))
 	return c
 }
+
+// App is the app this browser opens.
+func (b *Browser) App() *App { return b.app }

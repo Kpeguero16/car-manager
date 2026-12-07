@@ -27,10 +27,10 @@
     {{- template "jobentry" .Entry}}
     {{- if .Jobs.Jobs}}
     <table class="jobs">
-      <thead><tr><th>Date</th><th>Work done</th><th class="r">Odometer</th><th class="r">Spent</th><th class="r">Charged</th><th class="r">Profit</th><th class="acts"></th></tr></thead>
+      <thead><tr><th>Date</th><th>Work done</th><th>Parts receipts</th><th class="r">Odometer</th><th class="r">Spent</th><th class="r">Charged</th><th class="r">Profit</th><th class="acts"></th></tr></thead>
       <tbody>
         {{- range .Jobs.Jobs}}
-        <tr{{if eq .Number $.SavedNumber}} class="new"{{end}}><td class="nowrap">{{.Date.Format "Jan 2, 2006"}}</td><td>{{.Work}}{{with .Note}}<div class="dim sm">{{.}}</div>{{end}}</td><td class="r num dim">{{.Odometer}}</td><td class="r num">{{.Spent}}</td><td class="r num">{{.Charged}}</td><td class="r num"><b>{{.Profit.Signed}}</b></td>{{if $.Vehicle.Archived}}<td class="acts nowrap">{{template "customerreceiptlink" (printf "/vehicles/%d/jobs/%d" $.Vehicle.ID .Number)}}</td>{{else}}{{template "jobacts" (printf "/vehicles/%d/jobs/%d" $.Vehicle.ID .Number)}}{{end}}</tr>
+        <tr{{if eq .Number $.SavedNumber}} class="new"{{end}}><td class="nowrap">{{.Date.Format "Jan 2, 2006"}}</td><td>{{.Work}}{{with .Note}}<div class="dim sm">{{.}}</div>{{end}}</td>{{template "partsreceiptscell" ($.PartsReceiptsCell .)}}<td class="r num dim">{{.Odometer}}</td><td class="r num">{{.Spent}}</td><td class="r num">{{.Charged}}</td><td class="r num"><b>{{.Profit.Signed}}</b></td>{{if $.Vehicle.Archived}}<td class="acts nowrap">{{template "customerreceiptlink" (printf "/vehicles/%d/jobs/%d" $.Vehicle.ID .Number)}}</td>{{else}}{{template "jobacts" (printf "/vehicles/%d/jobs/%d" $.Vehicle.ID .Number)}}{{end}}</tr>
         {{- end}}
       </tbody>
     </table>

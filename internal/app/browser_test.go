@@ -47,6 +47,7 @@ func newChrome(t *testing.T) context.Context {
 // mechanic would: set up, sign out and in again, add vehicles, find one, log
 // jobs on it, log more on "All jobs" and filter them there, then edit a job.
 func TestInABrowserFromAnEmptyApp(t *testing.T) {
+	needsVips(t)
 	ctx := newChrome(t)
 	a := apptest.New(t)
 
@@ -292,7 +293,7 @@ func logJobsInChrome(t *testing.T, ctx context.Context, vehicleURL string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		row, err := chromedp.Run(ctx, chromedp.Evaluate[string](`[...document.querySelectorAll("tr.new td:not(.acts)")].map((c) => c.innerText).join(" ")`))
+		row, err := chromedp.Run(ctx, chromedp.Evaluate[string](`[...document.querySelectorAll("tr.new td:not(.acts):not(.rcs)")].map((c) => c.innerText).join(" ")`))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -358,10 +359,38 @@ func logJobsInChrome(t *testing.T, ctx context.Context, vehicleURL string) {
 	addService("WIPER")
 	check("adding it again", "Oil change, Wiper blades | 30.90 | 100")
 
-	// Enter in the empty service box saves.
+	// He attaches a photo of the parts receipt, and by mistake a text file.
+	// The browser leaves the text file out and says so, and the photo waits
+	// by name until he saves.
+	photo, err := filepath.Abs(filepath.Join("testdata", "parts-receipts", "receipt.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	notes := filepath.Join(t.TempDir(), "notes.txt")
+	if err := os.WriteFile(notes, []byte("not a photo"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	do(chromedp.SetUploadFiles(chromedp.CSS(`#job-form input[name="parts_receipt"]`), []string{photo, notes}))
+	waiting, err := chromedp.Run(ctx, chromedp.Evaluate[string](`[...document.querySelectorAll("#job-form .fchip > span")].map((s) => s.textContent).join(", ")
+		+ " | " + document.querySelector("#job-form [data-left]").textContent`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if waiting != "receipt.png | Left out notes.txt: it isn't a JPEG, PNG or HEIC photo." {
+		t.Errorf("after picking two files the form reads %q", waiting)
+	}
+
+	// Enter in the empty service box saves, with the photo.
 	message, row = saved(chromedp.SendKeys(service, "\r"))
 	if message != "Saved job 1003: Oil change, Wiper blades." || row != "Nov 18, 2026 Oil change, Wiper blades $30.90 $100.00 +$69.10" {
 		t.Errorf("after the third save the message is %q and the highlighted row %q", message, row)
+	}
+	receipts, err := chromedp.Run(ctx, chromedp.Text(chromedp.CSS(`tr.new td.rcs`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if receipts != "1 parts receipt" {
+		t.Errorf("after saving with a photo the job's parts receipts read %q", receipts)
 	}
 }
 
@@ -474,7 +503,7 @@ func allJobsInChrome(t *testing.T, ctx context.Context, appURL string) {
 		rows, err := chromedp.Run(ctx, chromedp.Evaluate[[]string](`[...document.querySelectorAll("#all-jobs tbody tr, #all-totals, #filter-none")]
 			.filter((r) => r.checkVisibility())
 			.map((r) => r.cells
-				? [...r.cells].filter((c) => !c.classList.contains("acts")).map((c) => c.innerText.trim().replace(/\s+/g, " ")).join(" | ")
+				? [...r.cells].filter((c) => !c.classList.contains("acts") && !c.classList.contains("rcs")).map((c) => c.innerText.trim().replace(/\s+/g, " ")).join(" | ")
 				: [...(r.children.length ? r.children : [r])].map((c) => c.innerText.trim().replace(/\s+/g, " ")).join(" "))`))
 		if err != nil {
 			t.Fatal(err)
@@ -598,7 +627,7 @@ func editJobInChrome(t *testing.T, ctx context.Context, appURL string) {
 	if got := read(`document.querySelector(".ok").textContent`); got != "Saved job 1002: Oil change, Wiper blades." {
 		t.Errorf("after saving the edit the message is %q", got)
 	}
-	row := read(`[...document.querySelectorAll("tr.new td:not(.acts)")].map((c) => c.innerText).join(" ")`)
+	row := read(`[...document.querySelectorAll("tr.new td:not(.acts):not(.rcs)")].map((c) => c.innerText).join(" ")`)
 	if got := strings.Join(strings.Fields(row), " "); got != "Nov 18, 2026 Oil change, Wiper blades $12.50 $60.00 +$47.50" {
 		t.Errorf("the edited job reads %q", got)
 	}

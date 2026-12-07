@@ -152,7 +152,8 @@
     draft = null;
   }
   // A form the server sent back with a message already holds what he typed.
-  if (draft && !form.querySelector(".msg")) {
+  // The hidden message is the one for files the browser leaves out.
+  if (draft && !form.querySelector(".msg:not([hidden])")) {
     for (const name of draft.services || []) add(name);
     for (const name of fields) {
       if (typeof draft[name] === "string") form.elements[name].value = draft[name];

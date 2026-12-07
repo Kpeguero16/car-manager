@@ -13,7 +13,8 @@ import (
 var (
 	allJobsTable = regexp.MustCompile(`(?s)<table class="jobs all"[^>]*>(.*?)</table>`)
 	allJobsTR    = regexp.MustCompile(`(?s)<tr[^>]*>(.*?)</tr>`)
-	// The cell with "Edit" and "Delete" has class "acts" and is skipped.
+	// The cell with "Edit" and "Delete" has class "acts", and the "Parts
+	// receipts" cell has class "rcs". Both are skipped.
 	allJobsCell = regexp.MustCompile(`(?s)<t[dh](?: class="([^"]*)")?[^>]*>(.*?)</t[dh]>`)
 	allJobsFoot = regexp.MustCompile(`(?s)<p class="foot[^"]*"[^>]*>(.*?)</p>`)
 )
@@ -39,7 +40,7 @@ func allJobsRows(t *testing.T, p apptest.Page) []string {
 		}
 		var cells []string
 		for _, td := range allJobsCell.FindAllStringSubmatch(tr[1], -1) {
-			if !strings.Contains(td[1], "acts") {
+			if !strings.Contains(td[1], "acts") && !strings.Contains(td[1], "rcs") {
 				cells = append(cells, text(td[2]))
 			}
 		}

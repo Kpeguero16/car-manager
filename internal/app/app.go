@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 
 	"garage/internal/clock"
+	"garage/internal/receipts"
 	"garage/internal/records"
 	"garage/internal/signin"
 	"garage/internal/web"
@@ -17,6 +18,10 @@ import (
 
 // DatabaseFile is the name of the database file in the data folder.
 const DatabaseFile = "garage.db"
+
+// ReceiptsFolder is the name of the folder beside the database that holds
+// the parts receipt files.
+const ReceiptsFolder = "receipts"
 
 // Config says where the app keeps its data and which clock it reads. DataDir
 // and Clock are required.
@@ -33,8 +38,8 @@ type App struct {
 	web     *web.Server
 }
 
-// New opens the database in cfg.DataDir, creating the folder and the file if
-// they are missing, and upgrades the database.
+// New opens the database in cfg.DataDir, creating the folder, the file and
+// the receipts folder if they are missing, and upgrades the database.
 func New(cfg Config) (*App, error) {
 	if err := os.MkdirAll(cfg.DataDir, 0o750); err != nil {
 		return nil, fmt.Errorf("make the data folder: %w", err)
@@ -43,7 +48,12 @@ func New(cfg Config) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	w, err := web.New(signin.New(r, cfg.Clock), r, cfg.Clock)
+	files, err := receipts.Open(filepath.Join(cfg.DataDir, ReceiptsFolder))
+	if err != nil {
+		r.Close()
+		return nil, err
+	}
+	w, err := web.New(signin.New(r, cfg.Clock), r, files, cfg.Clock)
 	if err != nil {
 		r.Close()
 		return nil, err
