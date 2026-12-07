@@ -1,9 +1,10 @@
 // Parts receipts on the job form and on a job's parts receipts. He picks
 // files with the button or drags them anywhere onto the page. The browser
 // leaves out a file that isn't a JPEG, PNG or HEIC photo or is over 25 MB,
-// and says so. The server checks every file again. On the job form the files
-// wait, shown by name, until he saves the job. On a job's parts receipts they
-// are sent at once.
+// and one that would take the files on one save past what the app takes in
+// one form, and says so. The server checks every file again. On the job
+// form the files wait, shown by name, until he saves the job. On a job's
+// parts receipts they are sent at once.
 (function () {
   const input = document.querySelector('input[type="file"][name="parts_receipt"]');
   if (!input) return;
@@ -13,6 +14,9 @@
   const hint = list ? list.textContent : "";
   const sendAtOnce = form.id === "parts-receipts";
   const maxSize = 25 * 1024 * 1024;
+  // The server refuses a form over 250 MB, which would lose the job he
+  // typed, so the files stay well under it.
+  const maxTotal = 240 * 1024 * 1024;
   const types = ["image/jpeg", "image/png", "image/heic", "image/heif"];
   const names = /\.(jpe?g|png|heic|heif)$/i;
   let chosen = [];
@@ -28,10 +32,18 @@
 
   function take(files) {
     const messages = [];
+    let total = chosen.reduce((sum, file) => sum + file.size, 0);
     for (const file of files) {
-      const why = problem(file);
-      if (why) messages.push("Left out " + file.name + ": " + why + ".");
-      else chosen.push(file);
+      let why = problem(file);
+      if (!why && total + file.size > maxTotal) {
+        why = "the files on one save can't add up to more than 240 MB, so add it later";
+      }
+      if (why) {
+        messages.push("Left out " + file.name + ": " + why + ".");
+        continue;
+      }
+      chosen.push(file);
+      total += file.size;
     }
     left.textContent = messages.join(" ");
     left.hidden = !messages.length;

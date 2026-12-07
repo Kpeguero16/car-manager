@@ -380,7 +380,25 @@ func logJobsInChrome(t *testing.T, ctx context.Context, vehicleURL string) {
 		t.Errorf("after picking two files the form reads %q", waiting)
 	}
 
-	// Enter in the empty service box saves, with the photo.
+	// He drags a second photo onto the page, and it joins the first. A
+	// test can't drag from the desktop, so the page gets the drop event a
+	// browser sends, holding a small PNG.
+	do(chromedp.Evaluate[chromedp.Void](`(() => {
+		const png = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="), (c) => c.charCodeAt(0));
+		const files = new DataTransfer();
+		files.items.add(new File([png], "dropped.png", { type: "image/png" }));
+		document.querySelector("main").dispatchEvent(new DragEvent("drop", { dataTransfer: files, bubbles: true, cancelable: true }));
+	})()`))
+	waiting, err = chromedp.Run(ctx, chromedp.Evaluate[string](`[...document.querySelectorAll("#job-form .fchip > span")].map((s) => s.textContent).join(", ")
+		+ " | " + document.querySelector('#job-form input[name="parts_receipt"]').files.length`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if waiting != "receipt.png, dropped.png | 2" {
+		t.Errorf("after dropping a photo the form reads %q, want both photos waiting", waiting)
+	}
+
+	// Enter in the empty service box saves, with the photos.
 	message, row = saved(chromedp.SendKeys(service, "\r"))
 	if message != "Saved job 1003: Oil change, Wiper blades." || row != "Nov 18, 2026 Oil change, Wiper blades $30.90 $100.00 +$69.10" {
 		t.Errorf("after the third save the message is %q and the highlighted row %q", message, row)
@@ -389,8 +407,8 @@ func logJobsInChrome(t *testing.T, ctx context.Context, vehicleURL string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if receipts != "1 parts receipt" {
-		t.Errorf("after saving with a photo the job's parts receipts read %q", receipts)
+	if receipts != "2 parts receipts" {
+		t.Errorf("after saving with two photos the job's parts receipts read %q", receipts)
 	}
 }
 

@@ -98,35 +98,35 @@ func readPartsReceipt(ctx context.Context, db interface {
 	return p, err
 }
 
-// RemovePartsReceipt takes the parts receipt with the given ID off its job
-// and returns it, so the caller can delete its file. It returns
-// ErrArchivedJob for a job on an archived vehicle and ErrNoPartsReceipt when
-// there is no such parts receipt.
-func (r *Records) RemovePartsReceipt(ctx context.Context, id int64) (PartsReceipt, error) {
-	p, err := r.removePartsReceipt(ctx, id)
+// RemovePartsReceipt takes the parts receipt with the given ID off its job.
+// The caller deletes its file. It returns ErrArchivedJob for a job on an
+// archived vehicle and ErrNoPartsReceipt when there is no such parts
+// receipt.
+func (r *Records) RemovePartsReceipt(ctx context.Context, id int64) error {
+	err := r.removePartsReceipt(ctx, id)
 	if err != nil && !errors.Is(err, ErrNoPartsReceipt) && !errors.Is(err, ErrArchivedJob) {
-		return p, fmt.Errorf("records: remove parts receipt %d: %w", id, err)
+		return fmt.Errorf("records: remove parts receipt %d: %w", id, err)
 	}
-	return p, err
+	return err
 }
 
-func (r *Records) removePartsReceipt(ctx context.Context, id int64) (PartsReceipt, error) {
+func (r *Records) removePartsReceipt(ctx context.Context, id int64) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
-		return PartsReceipt{}, err
+		return err
 	}
 	defer tx.Rollback()
 	p, err := readPartsReceipt(ctx, tx, id)
 	if err != nil {
-		return p, err
+		return err
 	}
 	if err := checkJobTakesChanges(ctx, tx, p.Job); err != nil {
-		return p, err
+		return err
 	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM parts_receipts WHERE id = ?", id); err != nil {
-		return p, err
+		return err
 	}
-	return p, tx.Commit()
+	return tx.Commit()
 }
 
 // partsReceiptFiles returns the names of the files of the job's parts

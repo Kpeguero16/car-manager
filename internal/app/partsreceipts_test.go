@@ -61,17 +61,17 @@ func stored(t *testing.T, a *apptest.App) []string {
 	return names
 }
 
-// receiptCells reads the "Parts receipts" cell of each job row, top row
+// partsReceiptCells reads the "Parts receipts" cell of each job row, top row
 // first.
-func receiptCells(p apptest.Page) []string {
+func partsReceiptCells(p apptest.Page) []string {
 	var cells []string
-	for _, m := range receiptCell.FindAllStringSubmatch(p.Body, -1) {
+	for _, m := range partsReceiptCell.FindAllStringSubmatch(p.Body, -1) {
 		cells = append(cells, text(m[1]))
 	}
 	return cells
 }
 
-var receiptCell = regexp.MustCompile(`(?s)<td class="rcs[^"]*">(.*?)</td>`)
+var partsReceiptCell = regexp.MustCompile(`(?s)<td class="rcs[^"]*">(.*?)</td>`)
 
 // shownPhoto is a parts receipt as a job's parts receipts show it: its name
 // and the address of its picture.
@@ -118,7 +118,7 @@ func TestPartsReceiptsSavedWithAJobAreStoredAsSmallUprightJPEGs(t *testing.T) {
 	}
 	p.Shows(t, "Saved job 1001: Oil change.")
 	p.Lacks(t, "Skipped")
-	if got := receiptCells(p); len(got) != 1 || got[0] != "4 parts receipts" {
+	if got := partsReceiptCells(p); len(got) != 1 || got[0] != "4 parts receipts" {
 		t.Errorf("the job row's parts receipts read %q, want 4 parts receipts", got)
 	}
 	files := stored(t, a)
@@ -155,7 +155,7 @@ func TestPartsReceiptsSavedWithAJobAreStoredAsSmallUprightJPEGs(t *testing.T) {
 	}
 
 	// "All jobs" shows the count too.
-	if got := receiptCells(b.Get("/vehicles")); len(got) != 1 || got[0] != "4 parts receipts" {
+	if got := partsReceiptCells(b.Get("/vehicles")); len(got) != 1 || got[0] != "4 parts receipts" {
 		t.Errorf("All jobs shows the job's parts receipts as %q, want 4 parts receipts", got)
 	}
 }
@@ -178,7 +178,7 @@ func TestARefusedOrUnreadablePartsReceiptIsSkippedAndTheJobIsSaved(t *testing.T)
 		"Skipped notes.jpg: it isn't a JPEG, PNG or HEIC photo.",
 		"Skipped huge.jpg: it is over 25 MB.",
 		"Skipped broken.jpg: the app couldn't read it as a photo.")
-	if got := receiptCells(p); len(got) != 1 || got[0] != "1 parts receipt" {
+	if got := partsReceiptCells(p); len(got) != 1 || got[0] != "1 parts receipt" {
 		t.Errorf("the job row's parts receipts read %q, want the one good file", got)
 	}
 	if files := stored(t, a); len(files) != 1 {
@@ -206,7 +206,7 @@ func TestPartsReceiptsCanBeAddedToASavedJobOpenedAndRemoved(t *testing.T) {
 	b, accordPage := vehicleWithJobs(t)
 	a := b.App()
 	logJob(t, b, accordPage, job{date: "2026-11-18", spent: "41.37", charged: "89", services: []string{"Oil change"}})
-	if got := receiptCells(b.Get(accordPage)); len(got) != 1 || got[0] != "+ Add" {
+	if got := partsReceiptCells(b.Get(accordPage)); len(got) != 1 || got[0] != "+ Add" {
 		t.Fatalf("a job with no parts receipts shows %q, want + Add", got)
 	}
 
@@ -226,7 +226,7 @@ func TestPartsReceiptsCanBeAddedToASavedJobOpenedAndRemoved(t *testing.T) {
 	// Editing the job can attach more.
 	edit := job{date: "2026-11-18", spent: "41.37", charged: "89", services: []string{"Oil change"}}
 	p := b.PostFiles(accordPage+"/jobs/1001", edit.form(), "parts_receipt", sample(t, "wide.jpg", "Parts store.jpg"))
-	if got := receiptCells(p); p.Path != accordPage || len(got) != 1 || got[0] != "2 parts receipts" {
+	if got := partsReceiptCells(p); p.Path != accordPage || len(got) != 1 || got[0] != "2 parts receipts" {
 		t.Fatalf("after an edit with a file, %s shows %q, want 2 parts receipts", p.Path, got)
 	}
 

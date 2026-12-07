@@ -7,7 +7,7 @@
     {{- with .Form}}{{template "jobform" .}}{{end}}
     {{- with .Question}}{{template "jobquestion" .}}{{end}}
     {{- with .Notice}}{{template "archivednotice" .}}{{end}}
-    {{- with .Receipts}}{{template "partsreceipts" .}}{{end}}
+    {{- with .PartsReceipts}}{{template "partsreceipts" .}}{{end}}
 {{- end}}
 
 {{/* The form to log a new job or edit one. On "All jobs" it has a vehicle

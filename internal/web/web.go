@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"garage/internal/clock"
-	"garage/internal/receipts"
+	"garage/internal/partsreceipts"
 	"garage/internal/records"
 	"garage/internal/signin"
 )
@@ -47,12 +47,12 @@ var Tabs = []Tab{
 
 // Server serves the pages.
 type Server struct {
-	signin   *signin.SignIn
-	records  *records.Records
-	receipts *receipts.Folder
-	clock    clock.Clock
-	pages    map[string]*template.Template
-	mux      *http.ServeMux
+	signin  *signin.SignIn
+	records *records.Records
+	files   *partsreceipts.Folder
+	clock   clock.Clock
+	pages   map[string]*template.Template
+	mux     *http.ServeMux
 
 	// Version is the app's version, shown on the Settings tab.
 	Version string
@@ -60,8 +60,8 @@ type Server struct {
 
 // New returns the server for the app. files is the receipts folder, and c
 // gives "today" for the job form.
-func New(s *signin.SignIn, r *records.Records, files *receipts.Folder, c clock.Clock) (*Server, error) {
-	srv := &Server{signin: s, records: r, receipts: files, clock: c, pages: map[string]*template.Template{}, mux: http.NewServeMux()}
+func New(s *signin.SignIn, r *records.Records, files *partsreceipts.Folder, c clock.Clock) (*Server, error) {
+	srv := &Server{signin: s, records: r, files: files, clock: c, pages: map[string]*template.Template{}, mux: http.NewServeMux()}
 	for _, name := range []string{"setup", "signin", "shell"} {
 		t, err := template.ParseFS(templateFiles, "templates/layout.html", "templates/"+name+".html")
 		if err != nil {

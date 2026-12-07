@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 
 	"garage/internal/clock"
-	"garage/internal/receipts"
+	"garage/internal/partsreceipts"
 	"garage/internal/records"
 	"garage/internal/signin"
 	"garage/internal/web"
@@ -48,7 +48,7 @@ func New(cfg Config) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	files, err := receipts.Open(filepath.Join(cfg.DataDir, ReceiptsFolder))
+	files, err := partsreceipts.Open(filepath.Join(cfg.DataDir, ReceiptsFolder))
 	if err != nil {
 		r.Close()
 		return nil, err

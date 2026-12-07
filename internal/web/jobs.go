@@ -71,17 +71,19 @@ type archivedNotice struct {
 
 // jobEntry is what a job screen shows above its jobs: the job form, the
 // question before deleting a job or removing a parts receipt, the archived
-// notice, or a job's parts receipts. Exactly one is set.
+// notice, or a job's parts receipts. Exactly one is set, so build it with
+// formEntry, questionEntry, noticeEntry or partsReceiptsEntry.
 type jobEntry struct {
-	Form     *jobForm
-	Question *jobQuestion
-	Notice   *archivedNotice
-	Receipts *partsReceiptsPanel
+	Form          *jobForm
+	Question      *jobQuestion
+	Notice        *archivedNotice
+	PartsReceipts *partsReceiptsPanel
 }
 
-func formEntry(f *jobForm) jobEntry          { return jobEntry{Form: f} }
-func questionEntry(q *jobQuestion) jobEntry  { return jobEntry{Question: q} }
-func noticeEntry(n *archivedNotice) jobEntry { return jobEntry{Notice: n} }
+func formEntry(f *jobForm) jobEntry                     { return jobEntry{Form: f} }
+func questionEntry(q *jobQuestion) jobEntry             { return jobEntry{Question: q} }
+func noticeEntry(n *archivedNotice) jobEntry            { return jobEntry{Notice: n} }
+func partsReceiptsEntry(p *partsReceiptsPanel) jobEntry { return jobEntry{PartsReceipts: p} }
 
 // vehicleJobsPage is one vehicle's page: Entry above the vehicle's jobs.
 type vehicleJobsPage struct {

@@ -1,11 +1,11 @@
-// Package receipts keeps the parts receipt files. It checks an uploaded
+// Package partsreceipts keeps the parts receipt files. It checks an uploaded
 // file, converts it and stores it in the receipts folder, and it opens and
 // removes the stored files. The records of which job has which file are in
 // the records package.
 //
 // Photos are converted by vipsthumbnail, from Debian's libvips-tools, which
 // the app runs as a separate program, as docs/adr/0001 records.
-package receipts
+package partsreceipts
 
 import (
 	"bytes"
@@ -57,7 +57,7 @@ type Folder struct {
 // Open returns the receipts folder at dir, and creates it if it is missing.
 func Open(dir string) (*Folder, error) {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
-		return nil, fmt.Errorf("receipts: make the receipts folder: %w", err)
+		return nil, fmt.Errorf("partsreceipts: make the receipts folder: %w", err)
 	}
 	return &Folder{dir: dir}, nil
 }
@@ -71,7 +71,7 @@ func (f *Folder) Add(ctx context.Context, upload io.Reader) (string, error) {
 	// name he chose reaches its command line.
 	in, err := os.CreateTemp("", "parts-receipt-*")
 	if err != nil {
-		return "", fmt.Errorf("receipts: keep the upload: %w", err)
+		return "", fmt.Errorf("partsreceipts: keep the upload: %w", err)
 	}
 	defer os.Remove(in.Name())
 	n, err := io.Copy(in, io.LimitReader(upload, MaxSize+1))
@@ -79,14 +79,14 @@ func (f *Folder) Add(ctx context.Context, upload io.Reader) (string, error) {
 		err = closeErr
 	}
 	if err != nil {
-		return "", fmt.Errorf("receipts: keep the upload: %w", err)
+		return "", fmt.Errorf("partsreceipts: keep the upload: %w", err)
 	}
 	if n > MaxSize {
 		return "", errTooBig
 	}
 	head, err := readHead(in.Name())
 	if err != nil {
-		return "", fmt.Errorf("receipts: read the upload: %w", err)
+		return "", fmt.Errorf("partsreceipts: read the upload: %w", err)
 	}
 	if !isPhoto(head) {
 		return "", errNotAPhoto
@@ -189,7 +189,7 @@ var storedName = regexp.MustCompile(`^[0-9a-f]{32}\.jpg$`)
 func newName() (string, error) {
 	b := make([]byte, 16)
 	if _, err := rand.Read(b); err != nil {
-		return "", fmt.Errorf("receipts: make a file name: %w", err)
+		return "", fmt.Errorf("partsreceipts: make a file name: %w", err)
 	}
 	return hex.EncodeToString(b) + ".jpg", nil
 }
@@ -198,7 +198,7 @@ func newName() (string, error) {
 // the app did not make.
 func (f *Folder) path(name string) (string, error) {
 	if !storedName.MatchString(name) {
-		return "", fmt.Errorf("receipts: %q is not the name of a stored file", name)
+		return "", fmt.Errorf("partsreceipts: %q is not the name of a stored file", name)
 	}
 	return filepath.Join(f.dir, name), nil
 }
@@ -211,7 +211,7 @@ func (f *Folder) Open(name string) (*os.File, error) {
 	}
 	file, err := os.Open(path)
 	if err != nil {
-		return nil, fmt.Errorf("receipts: open %s: %w", name, err)
+		return nil, fmt.Errorf("partsreceipts: open %s: %w", name, err)
 	}
 	return file, nil
 }
@@ -227,7 +227,7 @@ func (f *Folder) Remove(names ...string) error {
 			err = os.Remove(path)
 		}
 		if err != nil && !errors.Is(err, os.ErrNotExist) && first == nil {
-			first = fmt.Errorf("receipts: remove %s: %w", name, err)
+			first = fmt.Errorf("partsreceipts: remove %s: %w", name, err)
 		}
 	}
 	return first
