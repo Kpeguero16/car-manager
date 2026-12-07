@@ -43,7 +43,8 @@ type jobRow struct {
 var (
 	jobList = regexp.MustCompile(`(?s)<table class="jobs">.*?<tbody>(.*?)</tbody>`)
 	jobTR   = regexp.MustCompile(`(?s)<tr( class="new")?>(.*?)</tr>`)
-	// The cell with "Edit" and "Delete" has class "acts" and is skipped.
+	// The cell with "Edit" and "Delete" has class "acts", and the "Parts
+	// receipts" cell has class "rcs". Both are skipped.
 	jobTD = regexp.MustCompile(`(?s)<td(?: class="([^"]*)")?[^>]*>(.*?)</td>`)
 )
 
@@ -61,7 +62,7 @@ func jobRows(t *testing.T, p apptest.Page) []jobRow {
 	for _, tr := range jobTR.FindAllStringSubmatch(list[1], -1) {
 		var cells []string
 		for _, td := range jobTD.FindAllStringSubmatch(tr[2], -1) {
-			if !strings.Contains(td[1], "acts") {
+			if !strings.Contains(td[1], "acts") && !strings.Contains(td[1], "rcs") {
 				cells = append(cells, text(td[2]))
 			}
 		}

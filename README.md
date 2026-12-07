@@ -4,7 +4,7 @@
 
 A small, self-hosted app for one mechanic who works on customers' cars. He logs each job, sees what he spent against what he charged, and prints a car's service history.
 
-The design is settled and there is a [clickable prototype](https://khalilpeguero.me/car-manager/). The real app is being built. So far it has the setup screen, sign-in, the vehicle list (where the mechanic adds, edits, finds, archives and deletes vehicles), logging, editing and deleting a job, "All jobs", and the Settings tab. The Prices tab has the price list, where he adds, changes and removes services. Money shows charged, spent and profit for a year or for all time, by month and by vehicle. The Export tab prints a vehicle's service history and My records, and each job prints a customer receipt.
+The design is settled and there is a [clickable prototype](https://khalilpeguero.me/car-manager/). The real app is being built. So far it has the setup screen, sign-in, the vehicle list (where the mechanic adds, edits, finds, archives and deletes vehicles), logging, editing and deleting a job, "All jobs", photos of parts receipts on a job, and the Settings tab. The Prices tab has the price list, where he adds, changes and removes services. Money shows charged, spent and profit for a year or for all time, by month and by vehicle. The Export tab prints a vehicle's service history and My records, and each job prints a customer receipt.
 
 ![The job form above a car's service history](docs/screenshots/cars-and-jobs.png)
 
@@ -121,7 +121,7 @@ Not decided yet:
 
 ## Working on the code
 
-You need Go and, for the browser test, Google Chrome or Chromium.
+You need Go, and `vipsthumbnail` from libvips to convert photos of parts receipts: `libvips-tools` on Debian and Ubuntu, `vips` in Homebrew. The browser test also needs Google Chrome or Chromium.
 
 Run the app, with its database in `./data`:
 
@@ -147,6 +147,6 @@ Run every test:
 go test ./...
 ```
 
-Tests start the whole app on an empty temporary folder and set its clock. Most send HTTP requests and read the pages that come back. One drives headless Chrome through setup, sign-out, sign-in, adding vehicles, the search box, the job form, the form and filter on "All jobs", and editing a job. Another checks the "show archived" switch. They skip when Chrome is missing, except in CI, where they fail.
+Tests start the whole app on an empty temporary folder and set its clock. Most send HTTP requests and read the pages that come back. One drives headless Chrome through setup, sign-out, sign-in, adding vehicles, the search box, the job form, attaching a parts receipt, the form and filter on "All jobs", and editing a job. Another checks the "show archived" switch. They skip when Chrome is missing, except in CI, where they fail. The parts receipt tests upload the sample files in `internal/app/testdata/parts-receipts`. Without `vipsthumbnail` they skip, and the browser test leaves out its check of the saved photos, except in CI, where both fail.
 
 On every pull request, GitHub Actions runs the tests, `gofmt`, `go vet`, and a gocritic check for variables that hide an imported package. They run in the Debian 13 Go image, and each run first installs Chromium, which stands in for Chrome, and the tools for converting parts receipts.

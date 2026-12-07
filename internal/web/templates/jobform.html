@@ -7,13 +7,17 @@
     {{- with .Form}}{{template "jobform" .}}{{end}}
     {{- with .Question}}{{template "jobquestion" .}}{{end}}
     {{- with .Notice}}{{template "archivednotice" .}}{{end}}
+    {{- with .PartsReceipts}}{{template "partsreceipts" .}}{{end}}
 {{- end}}
 
 {{/* The form to log a new job or edit one. On "All jobs" it has a vehicle
      picker, with the vehicles grouped by customer. */}}
 {{define "jobform"}}
-    <form class="entry{{if .Number}} edit{{end}}" id="job-form" method="post" action="{{.Action}}">
+    <form class="entry{{if .Number}} edit{{end}}" id="job-form" method="post" action="{{.Action}}" enctype="multipart/form-data">
       {{with .Saved}}<p class="ok" role="status">{{.}}</p>{{end}}
+      {{- range .Skipped}}
+      <p class="msg" role="alert">{{.}}</p>
+      {{- end}}
       {{with .Number}}<h3 class="ehead">Edit job {{.}}</h3>{{end}}
       {{with .Message}}<p class="msg" role="alert">{{.}}</p>{{end}}
       <div class="e1{{if .Picker}} pick{{end}}">
@@ -68,19 +72,76 @@
         <button class="btn pri" type="submit">Add job</button>
         {{- end}}
       </div>
+      <div class="e3">
+        {{- template "partsreceiptfield" .FileField}}
+        <span data-files>Photo of what you paid for parts. Optional. Drag files here, or add them to the job later.</span>
+      </div>
+      <p class="msg" role="alert" data-left hidden></p>
       <input type="hidden" name="spent_typed" value="{{if .SpentTyped}}1{{end}}">
       <input type="hidden" name="charged_typed" value="{{if .ChargedTyped}}1{{end}}">
     </form>
     <script src="/static/jobs.js" defer></script>
+    <script src="/static/partsreceipts.js" defer></script>
 {{- end}}
 
-{{/* The question before deleting a job, in place of the job form. */}}
+{{/* The button that picks parts receipts, and its file field. The dot is
+     a fileField: what the button says after "+", and the limits and
+     reasons the browser checks each file with before sending. The server
+     checks again. */}}
+{{define "partsreceiptfield"}}
+        <label class="btn">+ {{.Label}} <input class="vh" type="file" name="parts_receipt" multiple accept="{{.Accept}}"
+          data-max-size="{{.MaxSize}}" data-max-chosen="{{.MaxChosen}}" data-not-a-photo="{{.NotAPhoto}}" data-too-big="{{.TooBig}}" data-too-much="{{.TooMuch}}"></label>
+{{- end}}
+
+{{/* A job's parts receipts, in place of the job form: all of them as
+     small pictures, or the one he opened full size. He adds more with the
+     button or by dragging files onto the page. An archived vehicle's are
+     only shown. */}}
+{{define "partsreceipts"}}
+    <form class="entry rcp" id="parts-receipts" method="post" action="{{.Path}}" enctype="multipart/form-data">
+      <div class="row">
+        <div class="grow">
+          <h3 class="ehead">Parts receipts</h3>
+          <div class="dim">{{.Job.Date.Format "Jan 2, 2006"}}{{.OnVehicle}} · {{.Job.Work}} · spent {{.Job.Spent}}</div>
+        </div>
+        {{- if not .Archived}}
+        {{- template "partsreceiptfield" .FileField}}
+        {{- end}}
+        <a class="btn pri" href="{{.Done}}">Done</a>
+      </div>
+      {{- range .Skipped}}
+      <p class="msg" role="alert">{{.}}</p>
+      {{- end}}
+      <p class="msg" role="alert" data-left hidden></p>
+      {{- with .Shown}}
+      <p><a href="{{$.Path}}">← All parts receipts for this job</a></p>
+      <div class="rbig"><img src="{{$.FileURL .ID}}" alt="{{.UploadedName}}"></div>
+      {{- else}}
+      {{- if .List}}
+      <div class="rgrid">
+        {{- range .List}}
+        <div class="rcard"><a class="rthumb" href="{{$.Path}}/{{.ID}}"><img src="{{$.FileURL .ID}}" alt="Open {{.UploadedName}}"></a><div class="cap"><span class="grow">{{.UploadedName}}</span>{{if not $.Archived}}<a class="act" href="{{$.Path}}/{{.ID}}/remove">Remove</a>{{end}}</div></div>
+        {{- end}}
+      </div>
+      {{- else}}
+      <p class="dim">No parts receipts on this job yet.{{if not .Archived}} Add a photo, or drag files onto this page.{{end}}</p>
+      {{- end}}
+      {{- end}}
+      {{- if .Archived}}
+      <p class="dim">This vehicle is archived, so bring it back to add or remove parts receipts.</p>
+      {{- end}}
+    </form>
+    <script src="/static/partsreceipts.js" defer></script>
+{{- end}}
+
+{{/* The question before deleting a job or removing a parts receipt, in
+     place of the job form. */}}
 {{define "jobquestion"}}
-    <form class="entry ask" id="job-form" method="post" action="{{.Action}}">
+    <form class="entry ask" id="job-question" method="post" action="{{.Action}}">
       <p>{{.Ask}} You can't undo this.</p>
       <div class="row">
         <a class="btn" href="{{.Cancel}}">Cancel</a>
-        <button class="btn danger" type="submit" autofocus>Delete job</button>
+        <button class="btn danger" type="submit" autofocus>{{.Button}}</button>
       </div>
     </form>
 {{- end}}
@@ -110,3 +171,11 @@
 {{/* "Customer receipt" on a job row, an archived vehicle's included. The
      dot is the job's address. */}}
 {{define "customerreceiptlink"}}<a class="act" href="{{.}}/customer-receipt">Customer receipt</a>{{end}}
+
+{{/* The "Parts receipts" cell of a job row: how many the job has, leading
+     to them, or "+ Add" on a job with none. An archived vehicle's job with
+     none shows nothing. The dot is a partsReceiptsCell. */}}
+{{define "partsreceiptscell"}}<td class="rcs nowrap">
+  {{- if .Count}}<a class="rc" href="{{.Path}}">{{.Count}} parts receipt{{if ne .Count 1}}s{{end}}</a>
+  {{- else if not .Archived}}<a class="rc none" href="{{.Path}}">+ Add</a>{{end -}}
+</td>{{end}}

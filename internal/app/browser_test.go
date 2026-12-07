@@ -224,8 +224,10 @@ func TestInABrowserFromAnEmptyApp(t *testing.T) {
 	}
 	for _, u := range requests {
 		// Chrome draws the date field's calendar icon from a data: address
-		// of its own, which carries the picture and fetches nothing.
-		if !strings.HasPrefix(u, a.URL+"/") && !strings.HasPrefix(u, "data:") {
+		// of its own, which carries the picture and fetches nothing. A
+		// blob: address on the app is a photo he picked, shown small from
+		// the browser's memory before it is sent.
+		if !strings.HasPrefix(u, a.URL+"/") && !strings.HasPrefix(u, "data:") && !strings.HasPrefix(u, "blob:"+a.URL+"/") {
 			t.Errorf("a page requested %s, which is not on the app", u)
 		}
 	}
@@ -292,7 +294,7 @@ func logJobsInChrome(t *testing.T, ctx context.Context, vehicleURL string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		row, err := chromedp.Run(ctx, chromedp.Evaluate[string](`[...document.querySelectorAll("tr.new td:not(.acts)")].map((c) => c.innerText).join(" ")`))
+		row, err := chromedp.Run(ctx, chromedp.Evaluate[string](`[...document.querySelectorAll("tr.new td:not(.acts):not(.rcs)")].map((c) => c.innerText).join(" ")`))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -358,10 +360,61 @@ func logJobsInChrome(t *testing.T, ctx context.Context, vehicleURL string) {
 	addService("WIPER")
 	check("adding it again", "Oil change, Wiper blades | 30.90 | 100")
 
-	// Enter in the empty service box saves.
+	// He attaches a photo of the parts receipt, and by mistake a text file.
+	// The browser leaves the text file out and says so, and the photo waits
+	// by name until he saves.
+	photo, err := filepath.Abs(filepath.Join("testdata", "parts-receipts", "receipt.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	notes := filepath.Join(t.TempDir(), "notes.txt")
+	if err := os.WriteFile(notes, []byte("not a photo"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	do(chromedp.SetUploadFiles(chromedp.CSS(`#job-form input[name="parts_receipt"]`), []string{photo, notes}))
+	waiting, err := chromedp.Run(ctx, chromedp.Evaluate[string](`[...document.querySelectorAll("#job-form .fchip .fname")].map((s) => s.textContent).join(", ")
+		+ " | " + document.querySelector("#job-form [data-left]").textContent`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if waiting != "receipt.png | Left out notes.txt: it isn't a JPEG, PNG or HEIC photo." {
+		t.Errorf("after picking two files the form reads %q", waiting)
+	}
+
+	// He drags a second photo onto the page, and it joins the first. A
+	// test can't drag from the desktop, so the page gets the drop event a
+	// browser sends, holding a small PNG.
+	do(chromedp.Evaluate[chromedp.Void](`(() => {
+		const png = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="), (c) => c.charCodeAt(0));
+		const files = new DataTransfer();
+		files.items.add(new File([png], "dropped.png", { type: "image/png" }));
+		document.querySelector("main").dispatchEvent(new DragEvent("drop", { dataTransfer: files, bubbles: true, cancelable: true }));
+	})()`))
+	waiting, err = chromedp.Run(ctx, chromedp.Evaluate[string](`[...document.querySelectorAll("#job-form .fchip .fname")].map((s) => s.textContent).join(", ")
+		+ " | " + document.querySelector('#job-form input[name="parts_receipt"]').files.length`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if waiting != "receipt.png, dropped.png | 2" {
+		t.Errorf("after dropping a photo the form reads %q, want both photos waiting", waiting)
+	}
+	if n, err := chromedp.Run(ctx, chromedp.Evaluate[int](`document.querySelectorAll("#job-form .fchip img").length`)); err != nil || n != 2 {
+		t.Errorf("the form shows %d of the two photos small (%v)", n, err)
+	}
+
+	// Enter in the empty service box saves, with the photos.
 	message, row = saved(chromedp.SendKeys(service, "\r"))
 	if message != "Saved job 1003: Oil change, Wiper blades." || row != "Nov 18, 2026 Oil change, Wiper blades $30.90 $100.00 +$69.10" {
 		t.Errorf("after the third save the message is %q and the highlighted row %q", message, row)
+	}
+	receipts, err := chromedp.Run(ctx, chromedp.Text(chromedp.CSS(`tr.new td.rcs`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Without vipsthumbnail, outside CI, the app skips the photos, and the
+	// rest of the flow goes on.
+	if haveVips(t) && receipts != "2 parts receipts" {
+		t.Errorf("after saving with two photos the job's parts receipts read %q", receipts)
 	}
 }
 
@@ -474,7 +527,7 @@ func allJobsInChrome(t *testing.T, ctx context.Context, appURL string) {
 		rows, err := chromedp.Run(ctx, chromedp.Evaluate[[]string](`[...document.querySelectorAll("#all-jobs tbody tr, #all-totals, #filter-none")]
 			.filter((r) => r.checkVisibility())
 			.map((r) => r.cells
-				? [...r.cells].filter((c) => !c.classList.contains("acts")).map((c) => c.innerText.trim().replace(/\s+/g, " ")).join(" | ")
+				? [...r.cells].filter((c) => !c.classList.contains("acts") && !c.classList.contains("rcs")).map((c) => c.innerText.trim().replace(/\s+/g, " ")).join(" | ")
 				: [...(r.children.length ? r.children : [r])].map((c) => c.innerText.trim().replace(/\s+/g, " ")).join(" "))`))
 		if err != nil {
 			t.Fatal(err)
@@ -598,7 +651,7 @@ func editJobInChrome(t *testing.T, ctx context.Context, appURL string) {
 	if got := read(`document.querySelector(".ok").textContent`); got != "Saved job 1002: Oil change, Wiper blades." {
 		t.Errorf("after saving the edit the message is %q", got)
 	}
-	row := read(`[...document.querySelectorAll("tr.new td:not(.acts)")].map((c) => c.innerText).join(" ")`)
+	row := read(`[...document.querySelectorAll("tr.new td:not(.acts):not(.rcs)")].map((c) => c.innerText).join(" ")`)
 	if got := strings.Join(strings.Fields(row), " "); got != "Nov 18, 2026 Oil change, Wiper blades $12.50 $60.00 +$47.50" {
 		t.Errorf("the edited job reads %q", got)
 	}

@@ -302,3 +302,33 @@ table.money { width: 100%; border-collapse: collapse; }
 .money td { padding: 7px 8px; border-bottom: 1px solid var(--border); }
 .money a { color: inherit; text-decoration: none; }
 .money a:hover { text-decoration: underline; }
+
+/* Parts receipts: the row under the job form, the cell on each job row, and
+   a job's parts receipts in place of the job form. */
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+label.btn { display: inline-block; font-size: inherit; color: var(--foreground); }
+label.btn:focus-within { outline: 2px solid var(--foreground); outline-offset: 1px; }
+.e3 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--muted-foreground); }
+.e3 .btn { padding: 4px 10px; font-size: 12.5px; color: var(--foreground); background: var(--card); }
+.e3 [data-files] { display: flex; flex-wrap: wrap; gap: 6px; }
+.fchip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border); background: var(--card); border-radius: 7px; padding: 2px 2px 2px 3px; font-size: 12px; color: var(--foreground); max-width: 210px; }
+.fchip .fname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fchip img, .fchip .badge { width: 20px; height: 26px; object-fit: cover; object-position: top; border-radius: 3px; border: 1px solid var(--border); flex: none; }
+.fchip .badge { display: inline-grid; place-items: center; font-size: 7px; font-weight: 700; background: var(--muted); }
+.fchip button { border: 0; background: none; padding: 0 5px; font-size: 15px; line-height: 1; cursor: pointer; }
+.entry.drag { outline: 2px dashed var(--foreground); outline-offset: -4px; }
+.rc { display: inline-block; border: 1px solid var(--border); border-radius: 999px; padding: 1px 9px; font-size: 12px; white-space: nowrap; color: inherit; text-decoration: none; }
+.rc.none { border-style: dashed; color: var(--muted-foreground); }
+.rc:hover { background: var(--muted); }
+.rcp .row { justify-content: flex-start; }
+.rcp .grow { flex: 1; }
+.rcp p a { color: inherit; }
+.rgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; }
+.rcard { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; display: flex; flex-direction: column; background: var(--card); }
+.rthumb { display: block; background: #fff; }
+.rthumb img { display: block; width: 100%; height: 180px; object-fit: contain; }
+.rcard .cap { display: flex; align-items: center; gap: 6px; padding: 6px 8px; font-size: 12px; border-top: 1px solid var(--border); }
+.rcard .cap span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+.rcard a.act { color: var(--muted-foreground); }
+.rbig { text-align: center; background: var(--card); border-radius: 8px; padding: 12px; }
+.rbig img { max-width: 100%; max-height: 70vh; }

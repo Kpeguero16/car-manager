@@ -22,10 +22,11 @@ func openJobLink(t *testing.T, b *apptest.Browser, p apptest.Page, number int, l
 	return b.Get(html.UnescapeString(link[1]))
 }
 
-// jobFormAction is where the job form on p sends what he typed.
+// jobFormAction is where the job form on p sends what he typed, or where the
+// question in its place sends his answer.
 func jobFormAction(t *testing.T, p apptest.Page) string {
 	t.Helper()
-	m := regexp.MustCompile(`<form class="entry[^"]*" id="job-form" method="post" action="([^"]*)"`).FindStringSubmatch(p.Body)
+	m := regexp.MustCompile(`<form class="entry[^"]*" id="job-(?:form|question)" method="post" action="([^"]*)"`).FindStringSubmatch(p.Body)
 	if m == nil {
 		t.Fatalf("%s has no job form", p.Path)
 	}

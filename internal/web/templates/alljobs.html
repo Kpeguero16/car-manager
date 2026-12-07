@@ -9,12 +9,12 @@
     {{- if .Count}}
     <div class="lbar"><input type="search" id="filter" placeholder="Filter by vehicle, customer, service or note" aria-label="Filter jobs" autocomplete="off"></div>
     <table class="jobs all" id="all-jobs">
-      <thead><tr><th>Date</th><th>Vehicle</th><th>Work done</th><th class="r">Spent</th><th class="r">Charged</th><th class="r">Profit</th><th class="acts"></th></tr></thead>
+      <thead><tr><th>Date</th><th>Vehicle</th><th>Work done</th><th>Parts receipts</th><th class="r">Spent</th><th class="r">Charged</th><th class="r">Profit</th><th class="acts"></th></tr></thead>
       {{- range .Months}}
       <tbody>
-        <tr class="mrow"><td colspan="3">{{.Start.Format "January 2006"}} · <span data-count>{{len .Jobs}} job{{if ne (len .Jobs) 1}}s{{end}}</span></td><td class="r num" data-total="spent">{{.Spent}}</td><td class="r num" data-total="charged">{{.Charged}}</td><td class="r num" data-total="profit">{{.Profit.Signed}}</td><td class="acts"></td></tr>
+        <tr class="mrow"><td colspan="4">{{.Start.Format "January 2006"}} · <span data-count>{{len .Jobs}} job{{if ne (len .Jobs) 1}}s{{end}}</span></td><td class="r num" data-total="spent">{{.Spent}}</td><td class="r num" data-total="charged">{{.Charged}}</td><td class="r num" data-total="profit">{{.Profit.Signed}}</td><td class="acts"></td></tr>
         {{- range .Jobs}}
-        <tr{{if eq .Number $.SavedNumber}} class="new"{{end}} data-find="{{.Vehicle.Name}} {{.Vehicle.Customer}} {{.Work}} {{.Note}}" data-spent="{{.Spent.Plain}}" data-charged="{{.Charged.Plain}}"><td class="nowrap">{{.Date.Format "Jan 2"}}</td><td><a href="/vehicles/{{.Vehicle.ID}}"><b>{{.Vehicle.Name}}</b></a> <span class="dim">· {{.Vehicle.Customer}}</span></td><td>{{.Work}}{{with .Note}}<div class="dim sm">{{.}}</div>{{end}}</td><td class="r num">{{.Spent}}</td><td class="r num">{{.Charged}}</td><td class="r num"><b>{{.Profit.Signed}}</b></td>{{if .Vehicle.Archived}}<td class="acts nowrap">{{template "customerreceiptlink" (printf "/jobs/%d" .Number)}}</td>{{else}}{{template "jobacts" (printf "/jobs/%d" .Number)}}{{end}}</tr>
+        <tr{{if eq .Number $.SavedNumber}} class="new"{{end}} data-find="{{.Vehicle.Name}} {{.Vehicle.Customer}} {{.Work}} {{.Note}}" data-spent="{{.Spent.Plain}}" data-charged="{{.Charged.Plain}}"><td class="nowrap">{{.Date.Format "Jan 2"}}</td><td><a href="/vehicles/{{.Vehicle.ID}}"><b>{{.Vehicle.Name}}</b></a> <span class="dim">· {{.Vehicle.Customer}}</span></td><td>{{.Work}}{{with .Note}}<div class="dim sm">{{.}}</div>{{end}}</td>{{template "partsreceiptscell" ($.PartsReceiptsCell .)}}<td class="r num">{{.Spent}}</td><td class="r num">{{.Charged}}</td><td class="r num"><b>{{.Profit.Signed}}</b></td>{{if .Vehicle.Archived}}<td class="acts nowrap">{{template "customerreceiptlink" (printf "/jobs/%d" .Number)}}</td>{{else}}{{template "jobacts" (printf "/jobs/%d" .Number)}}{{end}}</tr>
         {{- end}}
       </tbody>
       {{- end}}

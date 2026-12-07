@@ -185,6 +185,8 @@ type Job struct {
 	Spent    Cents
 	Charged  Cents
 	Note     string
+	// PartsReceipts is how many parts receipts the job has.
+	PartsReceipts int
 }
 
 // Work is the job's services, joined with commas.
@@ -342,40 +344,46 @@ func (r *Records) editJob(ctx context.Context, number, vehicleID int64, j Job) e
 	return tx.Commit()
 }
 
-// DeleteJob deletes the job with the given number. Its number is never used
-// again. A removed service that no job uses any more is deleted too. It
-// returns ErrArchivedJob for a job on an archived vehicle and ErrNoJob when
-// there is no such job.
-func (r *Records) DeleteJob(ctx context.Context, number int64) error {
-	err := r.deleteJob(ctx, number)
+// DeleteJob deletes the job with the given number and its parts receipts,
+// and returns the names of the parts receipt files, for the caller to delete.
+// Its number is never used again. A removed service that no job uses any
+// more is deleted too. It returns ErrArchivedJob for a job on an archived
+// vehicle and ErrNoJob when there is no such job.
+func (r *Records) DeleteJob(ctx context.Context, number int64) ([]string, error) {
+	files, err := r.deleteJob(ctx, number)
 	if err != nil && !errors.Is(err, ErrNoJob) && !errors.Is(err, ErrArchivedJob) {
-		return fmt.Errorf("records: delete job %d: %w", number, err)
+		return nil, fmt.Errorf("records: delete job %d: %w", number, err)
 	}
-	return err
+	return files, err
 }
 
-func (r *Records) deleteJob(ctx context.Context, number int64) error {
+func (r *Records) deleteJob(ctx context.Context, number int64) ([]string, error) {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer tx.Rollback()
 	if err := checkJobTakesChanges(ctx, tx, number); err != nil {
-		return err
+		return nil, err
 	}
+	files, err := partsReceiptFiles(ctx, tx, number)
+	if err != nil {
+		return nil, err
+	}
+	// The job's parts receipts go with it, as their foreign key cascades.
 	res, err := tx.ExecContext(ctx, "DELETE FROM jobs WHERE id = ?", number)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if n, err := res.RowsAffected(); err != nil {
-		return err
+		return nil, err
 	} else if n == 0 {
-		return ErrNoJob
+		return nil, ErrNoJob
 	}
 	if err := dropUnusedRemoved(ctx, tx); err != nil {
-		return err
+		return nil, err
 	}
-	return tx.Commit()
+	return files, tx.Commit()
 }
 
 // dropUnusedRemoved deletes the removed services that no job uses any more.
@@ -519,6 +527,7 @@ func (r *Records) Job(ctx context.Context, number int64) (VehicleJob, error) {
 func (r *Records) readJobs(ctx context.Context, where string, args ...any) ([]VehicleJob, error) {
 	rows, err := r.db.QueryContext(ctx,
 		`SELECT j.id, j.date, j.odometer, j.spent_cents, j.charged_cents, j.note,
+			(SELECT COUNT(*) FROM parts_receipts pr WHERE pr.job_id = j.id),
 			v.id, COALESCE(CAST(v.year AS TEXT), ''), v.make, v.model, v.customer, v.plate, v.vin, v.archived, s.name
 		FROM jobs j JOIN vehicles v ON v.id = j.vehicle_id
 		JOIN job_services js ON js.job_id = j.id JOIN services s ON s.id = js.service_id
@@ -534,7 +543,7 @@ func (r *Records) readJobs(ctx context.Context, where string, args ...any) ([]Ve
 		var date, service string
 		var odometer sql.NullInt64
 		v := &j.Vehicle
-		if err := rows.Scan(&j.Number, &date, &odometer, &j.Spent, &j.Charged, &j.Note,
+		if err := rows.Scan(&j.Number, &date, &odometer, &j.Spent, &j.Charged, &j.Note, &j.PartsReceipts,
 			&v.ID, &v.Year, &v.Make, &v.Model, &v.Customer, &v.Plate, &v.VIN, &v.Archived, &service); err != nil {
 			return nil, err
 		}

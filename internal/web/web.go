@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"garage/internal/clock"
+	"garage/internal/partsreceipts"
 	"garage/internal/records"
 	"garage/internal/signin"
 )
@@ -46,19 +47,22 @@ var Tabs = []Tab{
 
 // Server serves the pages.
 type Server struct {
-	signin  *signin.SignIn
-	records *records.Records
-	clock   clock.Clock
-	pages   map[string]*template.Template
-	mux     *http.ServeMux
+	signin            *signin.SignIn
+	records           *records.Records
+	partsReceiptFiles *partsreceipts.Folder
+	clock             clock.Clock
+	pages             map[string]*template.Template
+	mux               *http.ServeMux
 
 	// Version is the app's version, shown on the Settings tab.
 	Version string
 }
 
-// New returns the server for the app. c gives "today" for the job form.
-func New(s *signin.SignIn, r *records.Records, c clock.Clock) (*Server, error) {
-	srv := &Server{signin: s, records: r, clock: c, pages: map[string]*template.Template{}, mux: http.NewServeMux()}
+// New returns the server for the app. files is the parts receipts folder,
+// and c
+// gives "today" for the job form.
+func New(s *signin.SignIn, r *records.Records, files *partsreceipts.Folder, c clock.Clock) (*Server, error) {
+	srv := &Server{signin: s, records: r, partsReceiptFiles: files, clock: c, pages: map[string]*template.Template{}, mux: http.NewServeMux()}
 	for _, name := range []string{"setup", "signin", "shell"} {
 		t, err := template.ParseFS(templateFiles, "templates/layout.html", "templates/"+name+".html")
 		if err != nil {
@@ -121,8 +125,9 @@ func New(s *signin.SignIn, r *records.Records, c clock.Clock) (*Server, error) {
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	// Every page loads its styles, scripts and images from the app itself,
-	// and the browser refuses anything else.
-	h.Set("Content-Security-Policy", "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+	// and the browser refuses anything else. A blob: image is a photo he
+	// picked, shown small on the job form before it is sent.
+	h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 	h.Set("X-Content-Type-Options", "nosniff")
 	// Not "no-referrer": under that policy Chrome sends "Origin: null" on
 	// the app's own forms, and the Origin check below refuses them.
