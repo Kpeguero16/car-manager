@@ -16,7 +16,7 @@ import (
 func (b *Backups) WriteZIP(ctx context.Context, dst io.Writer, r *records.Records) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	snapshot, err := b.makeCopy(ctx, r)
+	snapshot, err := b.makeCopy(ctx, r, false)
 	if err != nil {
 		return err
 	}

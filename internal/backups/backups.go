@@ -2,6 +2,7 @@
 package backups
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"fmt"
@@ -89,10 +90,23 @@ func parseName(name string) (safeCopy, bool) {
 func (b *Backups) Make(ctx context.Context, r *records.Records) (string, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.makeCopy(ctx, r)
+	return b.makeCopy(ctx, r, false)
 }
 
-func (b *Backups) makeCopy(ctx context.Context, r *records.Records) (string, error) {
+// MakeBeforeUpgrade makes the safe copy taken before the database is
+// upgraded. When the newest copy already holds the same bytes, it returns
+// that copy instead. After a failed upgrade, Docker restarts the app and each
+// start tries again, so a new copy on each try would delete the older ones.
+func (b *Backups) MakeBeforeUpgrade(ctx context.Context, r *records.Records) (string, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.makeCopy(ctx, r, true)
+}
+
+// makeCopy writes a new safe copy and removes the oldest beyond keep. With
+// reuse, it returns the newest copy and removes nothing when that copy holds
+// the same bytes as the new one.
+func (b *Backups) makeCopy(ctx context.Context, r *records.Records, reuse bool) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
@@ -122,6 +136,16 @@ func (b *Backups) makeCopy(ctx context.Context, r *records.Records) (string, err
 	if err := r.SafeCopy(ctx, f.Name()); err != nil {
 		return "", err
 	}
+	if reuse && len(copies) > 0 {
+		newest := filepath.Join(b.dir, copies[len(copies)-1].name)
+		same, err := sameBytes(f.Name(), newest)
+		if err != nil {
+			return "", err
+		}
+		if same {
+			return newest, nil
+		}
+	}
 	if err := os.Rename(f.Name(), path); err != nil {
 		return "", err
 	}
@@ -133,4 +157,17 @@ func (b *Backups) makeCopy(ctx context.Context, r *records.Records) (string, err
 		copies = copies[1:]
 	}
 	return path, nil
+}
+
+// sameBytes reports whether the files at a and b hold the same bytes.
+func sameBytes(a, b string) (bool, error) {
+	x, err := os.ReadFile(a)
+	if err != nil {
+		return false, err
+	}
+	y, err := os.ReadFile(b)
+	if err != nil {
+		return false, err
+	}
+	return bytes.Equal(x, y), nil
 }

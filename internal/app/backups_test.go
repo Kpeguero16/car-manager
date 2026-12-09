@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -232,6 +233,61 @@ func TestFailedUpgradeStopsStartupAndNamesTheSafeCopy(t *testing.T) {
 	if got := copySchemaVersion(t, copies[0]); got != 6 {
 		t.Errorf("the safe copy is version %d, want the original version 6", got)
 	}
+}
+
+// After a failed upgrade, Docker restarts the app and each start tries the
+// upgrade again. A new safe copy on each try would push the older copies out.
+func TestRestartsAfterAFailedUpgradeMakeNoNewSafeCopies(t *testing.T) {
+	dir := installOldDatabase(t, "version-6-conflict.db")
+	c := clock.NewManual(apptest.Start)
+	start := func() error {
+		t.Helper()
+		a, err := app.New(app.Config{DataDir: dir, Clock: c})
+		if a != nil {
+			a.Close()
+			t.Fatal("startup returned an app after a failed upgrade")
+		}
+		if err == nil {
+			t.Fatal("startup did not report the failed upgrade")
+		}
+		return err
+	}
+	start()
+	copies := safeCopies(t, dir)
+	for range 2 {
+		c.Advance(time.Minute)
+		if err := start(); !strings.Contains(err.Error(), copies[0]) {
+			t.Errorf("a restart's error %q did not name the safe copy %s", err, copies[0])
+		}
+	}
+	if got := safeCopies(t, dir); !slices.Equal(got, copies) {
+		t.Errorf("restarts after a failed upgrade left safe copies %v, want %v", got, copies)
+	}
+}
+
+// A database that differs from the newest safe copy gets a copy of its own
+// before the upgrade.
+func TestStartupCopiesADatabaseThatDiffersFromTheNewestCopy(t *testing.T) {
+	dir := installOldDatabase(t, "version-6.db")
+	other, err := os.ReadFile(filepath.Join("testdata", "backups", "version-6-conflict.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "backups"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "backups", "20261120T090000.000000000Z-000001.db"), other, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	apptest.StartIn(t, dir, clock.NewManual(apptest.Start))
+	copies := safeCopies(t, dir)
+	if len(copies) != 2 {
+		t.Fatalf("startup left %d safe copies, want the older one and a new one", len(copies))
+	}
+	if got := copySchemaVersion(t, copies[1]); got != 6 {
+		t.Errorf("the new safe copy is version %d, want the original version 6", got)
+	}
+	showCopiedVehicle(t, copies[1], "/vehicles/1")
 }
 
 func TestStartupAtThreeMakesTheNightlyCopy(t *testing.T) {
