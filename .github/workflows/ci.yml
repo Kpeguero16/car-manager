@@ -1,6 +1,6 @@
-# Runs both test seams on every pull request, and checks formatting, go vet
-# and shadowed imports. The HTTP seam and the browser seam are both plain
-# `go test`.
+# Both Go test seams run in the Dockerfile's test stage. It adds Go and
+# Chromium to the same Debian 13 layer that supplies the conversion tools
+# in the released image.
 name: CI
 
 on:
@@ -12,45 +12,31 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    # Debian 13 with Go, the base the app's image will use. The first step
-    # installs Chromium, which stands in for Chrome in the browser seam, and
-    # the two tools that will convert parts receipts. It runs on every CI
-    # run, until the app's own image can hold them.
-    container: golang:1.26-trixie
     steps:
-      - name: Install Chromium, libvips-tools and poppler-utils
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends chromium libvips-tools poppler-utils
-
       - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v4
+      - name: Build the test image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          target: test
+          tags: garage-test:ci
+          load: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
 
-      # The checkout belongs to the runner's user, and the container runs as
-      # root, so git refuses to read it. Without this, every command that
-      # calls git fails, including `go build` when it records the commit.
-      - name: Let git read the checkout
-        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-
-      - name: Check formatting
+      - name: Check and test
+        # CI=true makes missing Chromium or conversion tools fail the tests.
+        # go vet alone misses a variable that hides an imported package (#28).
         run: |
-          unformatted=$(gofmt -l .)
-          if [ -n "$unformatted" ]; then
-            echo "These files need gofmt:"
-            echo "$unformatted"
-            exit 1
-          fi
-
-      - name: Vet
-        run: go vet ./...
-
-      - name: Check for shadowed imports
-        # go vet misses a variable that hides an imported package, such as
-        # a variable named time. #28 shipped one.
-        run: go run github.com/go-critic/go-critic/cmd/gocritic@v0.13.0 check -enable importShadow ./...
-
-      - name: Test
-        # With CI set, the browser test fails instead of skipping when it
-        # cannot start Chromium.
-        env:
-          CI: "true"
-        run: go test ./...
+          docker run --rm -e CI=true garage-test:ci sh -ec '
+            unformatted=$(gofmt -l .)
+            if [ -n "$unformatted" ]; then
+              printf "These files need gofmt:\n%s\n" "$unformatted"
+              exit 1
+            fi
+            go vet ./...
+            go run github.com/go-critic/go-critic/cmd/gocritic@v0.13.0 check -enable importShadow ./...
+            go test -count=1 ./...
+          '

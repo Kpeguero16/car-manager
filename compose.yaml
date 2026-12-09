@@ -1,0 +1,16 @@
+services:
+  garage:
+    image: ${GARAGE_IMAGE:-ghcr.io/kpeguero16/car-manager:latest}
+    platform: linux/amd64
+    restart: unless-stopped
+    ports:
+      # The guide uses the NAS's private LAN and Tailscale IPv4 addresses.
+      - "0.0.0.0:8080:8080"
+    environment:
+      TZ: ${TZ:-UTC}
+    volumes:
+      - type: bind
+        source: ${GARAGE_DATA_DIR:?Set GARAGE_DATA_DIR to a folder on the NAS disk}
+        target: /data
+        bind:
+          create_host_path: false
