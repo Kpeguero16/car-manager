@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"mime"
 	"mime/multipart"
 	"net/http"
 	"net/url"
@@ -43,25 +44,25 @@ const (
 // needs to check each file before sending: the same limits and reasons as
 // the server.
 type fileField struct {
-	Label     string
-	Accept    string
-	MaxSize   int
-	MaxChosen int
-	NotAPhoto string
-	TooBig    string
-	TooMuch   string
+	Label       string
+	Accept      string
+	MaxSize     int
+	MaxChosen   int
+	Unsupported string
+	TooBig      string
+	TooMuch     string
 }
 
 // newFileField is the file field whose button says "+ " and label.
 func newFileField(label string) fileField {
 	return fileField{
-		Label:     label,
-		Accept:    partsreceipts.Accept,
-		MaxSize:   partsreceipts.MaxSize,
-		MaxChosen: maxChosen,
-		NotAPhoto: partsreceipts.ReasonNotAPhoto,
-		TooBig:    partsreceipts.ReasonTooBig,
-		TooMuch:   fmt.Sprintf("the files on one save can't add up to more than %d MB, so add it later", maxChosen>>20),
+		Label:       label,
+		Accept:      partsreceipts.Accept,
+		MaxSize:     partsreceipts.MaxSize,
+		MaxChosen:   maxChosen,
+		Unsupported: partsreceipts.ReasonUnsupported,
+		TooBig:      partsreceipts.ReasonTooBig,
+		TooMuch:     fmt.Sprintf("the files on one save can't add up to more than %d MB, so add it later", maxChosen>>20),
 	}
 }
 
@@ -89,11 +90,15 @@ type partsReceiptsPanel struct {
 }
 
 // FileField is the panel's field for adding parts receipts.
-func (*partsReceiptsPanel) FileField() fileField { return newFileField("Add photos") }
+func (*partsReceiptsPanel) FileField() fileField { return newFileField("Add parts receipts") }
 
 // FileURL is the address of the stored file of the parts receipt with the
 // given ID.
 func (*partsReceiptsPanel) FileURL(id int64) string {
+	return partsReceiptURL(id)
+}
+
+func partsReceiptURL(id int64) string {
 	return partsReceiptFilePrefix + strconv.FormatInt(id, 10)
 }
 
@@ -185,9 +190,9 @@ func (s *Server) attachPartsReceipts(ctx context.Context, number int64, files []
 		name := uploadName(fh.Filename)
 		stored, err := s.storePartsReceipt(ctx, name, fh)
 		if err == nil {
-			err = s.records.AddPartsReceipt(ctx, records.PartsReceipt{Job: number, StoredName: stored, UploadedName: name})
+			err = s.records.AddPartsReceipt(ctx, records.PartsReceipt{Job: number, StoredFile: stored, UploadedName: name})
 			if err != nil {
-				s.removeFiles(stored)
+				s.removeFiles(stored.Names()...)
 			}
 		}
 		var problem *partsreceipts.Problem
@@ -209,11 +214,11 @@ func (s *Server) attachPartsReceipts(ctx context.Context, number int64, files []
 }
 
 // storePartsReceipt checks, converts and stores one uploaded file, and
-// returns the name it is stored under. name is the file's name as uploaded.
-func (s *Server) storePartsReceipt(ctx context.Context, name string, fh *multipart.FileHeader) (string, error) {
+// returns the stored file and its PDF page count. name is the file's name as uploaded.
+func (s *Server) storePartsReceipt(ctx context.Context, name string, fh *multipart.FileHeader) (partsreceipts.StoredFile, error) {
 	f, err := fh.Open()
 	if err != nil {
-		return "", err
+		return partsreceipts.StoredFile{}, err
 	}
 	defer f.Close()
 	return s.partsReceiptFiles.Add(ctx, name, f)
@@ -425,7 +430,7 @@ func (s *Server) removePartsReceipt(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	default:
-		s.removeFiles(p.StoredName)
+		s.removeFiles(p.Names()...)
 	}
 	http.Redirect(w, r, j.panelPath(), http.StatusSeeOther)
 }
@@ -436,7 +441,19 @@ func (s *Server) servePartsReceipt(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	f, err := s.partsReceiptFiles.Open(p.StoredName)
+	name, contentType := p.StoredName, "image/jpeg"
+	if value := r.URL.Query().Get("page"); value != "" {
+		page, err := strconv.Atoi(value)
+		if err != nil || page < 1 || page > p.PictureCount() {
+			http.NotFound(w, r)
+			return
+		}
+		name = p.PictureName(page)
+	} else if p.PDFPages > 0 {
+		contentType = "application/pdf"
+		w.Header().Set("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": p.UploadedName}))
+	}
+	f, err := s.partsReceiptFiles.Open(name)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -447,6 +464,6 @@ func (s *Server) servePartsReceipt(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	w.Header().Set("Content-Type", "image/jpeg")
+	w.Header().Set("Content-Type", contentType)
 	http.ServeContent(w, r, "", info.ModTime(), f)
 }

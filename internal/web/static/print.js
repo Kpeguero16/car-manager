@@ -9,10 +9,10 @@
   const button = document.getElementById("print");
   if (button) button.addEventListener("click", () => window.print());
 
-  const picker = document.querySelector('.rbar select[name="vehicle"]');
-  if (picker) {
-    picker.addEventListener("change", () =>
-      picker.form.requestSubmit(picker.form.querySelector('[aria-pressed="true"]')),
-    );
+  const exportBar = document.querySelector('form.rbar[action="/export"]');
+  if (exportBar) {
+    exportBar.addEventListener("change", () => {
+      exportBar.requestSubmit(exportBar.querySelector('[aria-pressed="true"]'));
+    });
   }
 })();

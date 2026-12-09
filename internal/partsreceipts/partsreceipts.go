@@ -4,7 +4,8 @@
 // the records package.
 //
 // Photos are converted by vipsthumbnail, from Debian's libvips-tools, which
-// the app runs as a separate program, as docs/adr/0001 records.
+// the app runs as a separate program, as docs/adr/0001 records. PDFs are
+// read and rendered by pdfinfo and pdftoppm from poppler-utils.
 package partsreceipts
 
 import (
@@ -36,18 +37,17 @@ const timeLimit = 2 * time.Minute
 // The reasons the app gives for leaving a file out. The browser shows the
 // same words when it leaves a file out before sending.
 const (
-	ReasonNotAPhoto  = "it isn't a JPEG, PNG or HEIC photo"
-	ReasonTooBig     = "it is over 25 MB"
-	reasonUnreadable = "the app couldn't read it as a photo"
-	reasonNotStored  = "the app couldn't store it, so try it again"
+	ReasonUnsupported     = "it isn't a JPEG, PNG, HEIC or PDF file"
+	ReasonTooBig          = "it is over 25 MB"
+	reasonUnreadablePhoto = "the app couldn't read it as a photo"
+	reasonNotStored       = "the app couldn't store it, so try it again"
 )
 
-// Accept is the file types a file field offers: the photo types by their
-// media types and their usual names.
-const Accept = "image/jpeg,image/png,image/heic,image/heif,.jpg,.jpeg,.png,.heic,.heif"
+// Accept lists the media types and usual extensions a file field offers.
+const Accept = "image/jpeg,image/png,image/heic,image/heif,.jpg,.jpeg,.png,.heic,.heif,application/pdf,.pdf"
 
 // Problem is a file the app left out, with the sentence the mechanic reads,
-// such as "Skipped notes.jpg: it isn't a JPEG, PNG or HEIC photo."
+// such as "Skipped notes.jpg: it isn't a JPEG, PNG, HEIC or PDF file."
 type Problem struct{ Message string }
 
 func (p *Problem) Error() string { return p.Message }
@@ -76,16 +76,16 @@ func Open(dir string) (*Folder, error) {
 }
 
 // Add checks the uploaded file, converts it and stores it, and returns the
-// name it is stored under. name is the file's name as uploaded, for the
+// stored file and its PDF page count. name is the file's name as uploaded, for the
 // message. A photo is stored as a JPEG of at most LongSide pixels on its long
 // side, turned upright by its orientation tag. Add returns a *Problem when it
 // refuses the file or cannot read it.
-func (f *Folder) Add(ctx context.Context, name string, upload io.Reader) (string, error) {
+func (f *Folder) Add(ctx context.Context, name string, upload io.Reader) (StoredFile, error) {
 	// The tool reads the upload from a file whose name the app made, so no
 	// name he chose reaches its command line.
 	in, err := os.CreateTemp("", "parts-receipt-*")
 	if err != nil {
-		return "", fmt.Errorf("partsreceipts: keep the upload: %w", err)
+		return StoredFile{}, fmt.Errorf("partsreceipts: keep the upload: %w", err)
 	}
 	defer os.Remove(in.Name())
 	n, err := io.Copy(in, io.LimitReader(upload, MaxSize+1))
@@ -93,29 +93,32 @@ func (f *Folder) Add(ctx context.Context, name string, upload io.Reader) (string
 		err = closeErr
 	}
 	if err != nil {
-		return "", fmt.Errorf("partsreceipts: keep the upload: %w", err)
+		return StoredFile{}, fmt.Errorf("partsreceipts: keep the upload: %w", err)
 	}
 	if n > MaxSize {
-		return "", skipped(name, ReasonTooBig)
+		return StoredFile{}, skipped(name, ReasonTooBig)
 	}
 	head, err := readHead(in.Name())
 	if err != nil {
-		return "", fmt.Errorf("partsreceipts: read the upload: %w", err)
+		return StoredFile{}, fmt.Errorf("partsreceipts: read the upload: %w", err)
+	}
+	if bytes.HasPrefix(head, []byte("%PDF-")) {
+		return f.addPDF(ctx, name, in.Name())
 	}
 	if !isPhoto(head) {
-		return "", skipped(name, ReasonNotAPhoto)
+		return StoredFile{}, skipped(name, ReasonUnsupported)
 	}
 
-	stored, err := newName()
+	stored, err := newName(".jpg")
 	if err != nil {
-		return "", err
+		return StoredFile{}, err
 	}
 	out := filepath.Join(f.dir, stored)
 	if !convertPhoto(ctx, in.Name(), out) {
 		os.Remove(out)
-		return "", skipped(name, reasonUnreadable)
+		return StoredFile{}, skipped(name, reasonUnreadablePhoto)
 	}
-	return stored, nil
+	return StoredFile{StoredName: stored}, nil
 }
 
 // convertPhoto runs vipsthumbnail on the photo in, writes the JPEG to out
@@ -196,17 +199,17 @@ func isPhoto(head []byte) bool {
 	return false
 }
 
-// A stored file's name: 32 hexadecimal digits and its extension. Only names
+// A stored file's name: 32 hexadecimal digits, an optional PDF page suffix, and an extension. Only names
 // the app made pass.
-var storedName = regexp.MustCompile(`^[0-9a-f]{32}\.jpg$`)
+var storedName = regexp.MustCompile(`^[0-9a-f]{32}(\.pdf|(-[1-9][0-9]?)?\.jpg)$`)
 
-// newName makes a name for a stored photo that no other file has.
-func newName() (string, error) {
+// newName makes a name for a stored file that no other file has.
+func newName(extension string) (string, error) {
 	b := make([]byte, 16)
 	if _, err := rand.Read(b); err != nil {
 		return "", fmt.Errorf("partsreceipts: make a file name: %w", err)
 	}
-	return hex.EncodeToString(b) + ".jpg", nil
+	return hex.EncodeToString(b) + extension, nil
 }
 
 // path is where the stored file with the given name is. It refuses a name

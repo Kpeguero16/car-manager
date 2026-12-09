@@ -272,6 +272,10 @@ table.prices { width: 100%; max-width: 820px; border-collapse: collapse; }
 .sheet.rcpt tfoot td { font-size: 14px; }
 .sheet-n { color: #6b6a65; }
 .sheet .sheet-f { margin-top: 14px; color: #6b6a65; font-size: 11.5px; }
+.sheet-parts-receipts { margin-top: 22px; }
+.sheet-parts-receipts h4 { margin: 14px 0 4px; }
+.sheet-parts-receipts figure { margin: 8px 0 16px; }
+.sheet-parts-receipts img { display: block; max-width: 100%; height: auto; margin: 6px 0; }
 
 /* Money: the period picker, the three totals, the chart of charged and spent,
    and the table by vehicle. */

@@ -22,6 +22,10 @@
       <button class="btn{{if eq . $.Sheet.Printout}} on{{end}}" type="submit" name="printout" value="{{.}}" aria-pressed="{{eq . $.Sheet.Printout}}">{{.Name}}</button>
       {{- end}}
     </span>
+    {{- if .Mine}}
+    <label><input type="checkbox" name="parts-receipts" value="on"{{if .IncludePartsReceipts}} checked{{end}}> Include parts receipts</label>
+    <input type="hidden" name="parts-receipts" value="off">
+    {{- end}}
     {{template "printbutton"}}
   </form>
   {{- template "vehiclesheet" .}}
@@ -56,5 +60,24 @@
     </table>
     {{- end}}
     <p class="sheet-f">{{.Span}}</p>
+    {{- with .PartsReceipts}}
+    <section class="sheet-parts-receipts">
+      <h3>Parts receipts</h3>
+      {{- range .}}
+      <h4>{{.Job.Date.Format "Jan 2, 2006"}} · {{.Job.Work}} · Spent {{.Job.Spent}}</h4>
+      {{- range $receipt := .Receipts}}
+      <figure>
+        <figcaption>{{.Name}}</figcaption>
+        {{- range .Pictures}}
+        <img src="{{.}}" alt="{{$receipt.Name}}">
+        {{- end}}
+        {{- if .Omitted}}
+        <p>{{if eq .Omitted 1}}1 page was left out.{{else}}{{.Omitted}} pages were left out.{{end}}</p>
+        {{- end}}
+      </figure>
+      {{- end}}
+      {{- end}}
+    </section>
+    {{- end}}
   </article>
 {{- end}}

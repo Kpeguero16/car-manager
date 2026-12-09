@@ -79,7 +79,9 @@ type vehicleSheet struct {
 	Prepared time.Time
 	// Jobs are the vehicle's jobs, oldest first, with their totals and the
 	// latest odometer.
-	Jobs records.JobList
+	Jobs                 records.JobList
+	IncludePartsReceipts bool
+	PartsReceipts        []partsReceiptsOnSheet
 }
 
 // Mine is true when the sheet is My records, which only the mechanic sees.
@@ -103,9 +105,35 @@ func (v vehicleSheet) Span() string {
 	return count + ", " + first + " to " + last + "."
 }
 
+// partsReceiptsOnSheet holds the pictures that print under one job.
+type partsReceiptsOnSheet struct {
+	Job      records.Job
+	Receipts []partsReceiptOnSheet
+}
+
+type partsReceiptOnSheet struct {
+	Name     string
+	Pictures []string
+	Omitted  int
+}
+
+func partsReceiptPictures(p records.PartsReceipt) partsReceiptOnSheet {
+	receipt := partsReceiptOnSheet{Name: p.UploadedName}
+	address := partsReceiptURL(p.ID)
+	if p.PDFPages == 0 {
+		receipt.Pictures = []string{address}
+		return receipt
+	}
+	for page := 1; page <= p.PictureCount(); page++ {
+		receipt.Pictures = append(receipt.Pictures, address+"?page="+strconv.Itoa(page))
+	}
+	receipt.Omitted = p.PDFPages - p.PictureCount()
+	return receipt
+}
+
 // vehicleSheet loads printout p of v's jobs. It answers with an error page
 // and returns false when they can't be read.
-func (s *Server) vehicleSheet(w http.ResponseWriter, r *http.Request, v records.Vehicle, p vehiclePrintout) (*vehicleSheet, bool) {
+func (s *Server) vehicleSheet(w http.ResponseWriter, r *http.Request, v records.Vehicle, p vehiclePrintout, include bool) (*vehicleSheet, bool) {
 	by, err := s.signin.PrintoutName(r.Context())
 	if err != nil {
 		s.fail(w, r, err)
@@ -117,7 +145,27 @@ func (s *Server) vehicleSheet(w http.ResponseWriter, r *http.Request, v records.
 		return nil, false
 	}
 	slices.Reverse(jobs.Jobs)
-	return &vehicleSheet{Vehicle: v, Printout: p, By: by, Prepared: s.clock.Now(), Jobs: jobs}, true
+	sheet := &vehicleSheet{Vehicle: v, Printout: p, By: by, Prepared: s.clock.Now(), Jobs: jobs, IncludePartsReceipts: p == myRecords && include}
+	if !sheet.IncludePartsReceipts {
+		return sheet, true
+	}
+
+	receipts, err := s.records.VehiclePartsReceipts(r.Context(), v.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return nil, false
+	}
+	for _, job := range jobs.Jobs {
+		if len(receipts[job.Number]) == 0 {
+			continue
+		}
+		onSheet := partsReceiptsOnSheet{Job: job}
+		for _, p := range receipts[job.Number] {
+			onSheet.Receipts = append(onSheet.Receipts, partsReceiptPictures(p))
+		}
+		sheet.PartsReceipts = append(sheet.PartsReceipts, onSheet)
+	}
+	return sheet, true
 }
 
 // exportPage shows the Export tab with the vehicle the address names, or
@@ -142,7 +190,7 @@ func (s *Server) exportPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if v.ID != 0 {
-		if page.Sheet, ok = s.vehicleSheet(w, r, v, pickedPrintout(q.Get("printout"))); !ok {
+		if page.Sheet, ok = s.vehicleSheet(w, r, v, pickedPrintout(q.Get("printout")), q.Get("parts-receipts") != "off"); !ok {
 			return
 		}
 	}

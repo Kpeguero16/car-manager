@@ -377,7 +377,7 @@ func logJobsInChrome(t *testing.T, ctx context.Context, vehicleURL string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if waiting != "receipt.png | Left out notes.txt: it isn't a JPEG, PNG or HEIC photo." {
+	if waiting != "receipt.png | Left out notes.txt: it isn't a JPEG, PNG, HEIC or PDF file." {
 		t.Errorf("after picking two files the form reads %q", waiting)
 	}
 
@@ -906,11 +906,62 @@ func TestEachPrintoutPrintsOnlyItsSheetInBlackOnWhite(t *testing.T) {
 	}
 }
 
+func TestMyRecordsPrintsPartsReceiptsOnANewPageUnlessTurnedOff(t *testing.T) {
+	needsPoppler(t)
+	ctx := newChrome(t)
+	b, vehicle := vehicleWithJobs(t)
+	j := job{date: "2026-11-18", spent: "41.37", services: []string{"Oil change"}}
+	b.PostFiles(vehicle+"/jobs", j.form(), "parts_receipt", sample(t, "receipt-3-pages.pdf", "Parts store.pdf"))
+	appURL := b.App().URL
+
+	do := func(steps ...chromedp.Action[chromedp.Void]) {
+		t.Helper()
+		if err := chromedp.Do(ctx, steps...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	printSheet := func() []byte {
+		t.Helper()
+		var pdf []byte
+		do(chromedp.Func(func(ctx context.Context, tg *chromedp.Target) error {
+			res, err := cdp.Call(ctx, tg, page.PrintToPDF, page.PrintToPDFParams{})
+			pdf = res.Data
+			return err
+		}))
+		return pdf
+	}
+
+	const checkbox = `input[type="checkbox"][name="parts-receipts"]`
+	do(chromedp.Navigate(appURL+"/signin"),
+		chromedp.SendKeys(chromedp.CSS(`input[name="password"]`), password),
+		chromedp.Click(chromedp.CSS(`button[type="submit"]`)),
+		chromedp.WaitVisible(chromedp.CSS(`nav.tabs`)),
+		chromedp.Navigate(appURL+"/export?vehicle="+idOf(vehicle)+"&printout=my-records"),
+		chromedp.WaitVisible(chromedp.CSS(checkbox+"[checked]")))
+	pdf := printSheet()
+	if first := pdfText(t, pdf, "-f", "1", "-l", "1"); !strings.Contains(first, "Oil change") || strings.Contains(first, "Parts receipts") {
+		t.Errorf("the first printed page reads %q", first)
+	}
+	if second := pdfText(t, pdf, "-f", "2", "-l", "2"); !strings.Contains(second, "Parts receipts") || !strings.Contains(second, "Parts store.pdf") {
+		t.Errorf("the second printed page reads %q", second)
+	}
+
+	do(chromedp.Click(chromedp.CSS(checkbox)), chromedp.WaitVisible(chromedp.CSS(checkbox+":not([checked])")))
+	if got := pdfText(t, printSheet()); strings.Contains(got, "Parts receipts") || !strings.Contains(got, "Oil change") {
+		t.Errorf("My records with parts receipts turned off prints %q", got)
+	}
+
+	do(chromedp.Click(chromedp.CSS(checkbox)), chromedp.WaitVisible(chromedp.CSS(checkbox+"[checked]")))
+	if got := pdfText(t, printSheet()); !strings.Contains(got, "Parts store.pdf") {
+		t.Errorf("turning parts receipts back on prints %q", got)
+	}
+}
+
 // pdfText is the text in pdf as pdftotext reads it, line by line as laid
 // out on the page, with runs of white space collapsed to one space. With no
 // pdftotext on the computer the test is skipped, except in CI, where it
 // fails.
-func pdfText(t *testing.T, pdf []byte) string {
+func pdfText(t *testing.T, pdf []byte, options ...string) string {
 	t.Helper()
 	tool, err := exec.LookPath("pdftotext")
 	if err != nil {
@@ -923,7 +974,8 @@ func pdfText(t *testing.T, pdf []byte) string {
 	if err := os.WriteFile(file, pdf, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command(tool, "-layout", file, "-").Output()
+	args := append([]string{"-layout"}, options...)
+	out, err := exec.Command(tool, append(args, file, "-")...).Output()
 	if err != nil {
 		t.Fatalf("pdftotext: %v", err)
 	}

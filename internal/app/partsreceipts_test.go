@@ -178,7 +178,7 @@ func TestARefusedOrUnreadablePartsReceiptIsSkippedAndTheJobIsSaved(t *testing.T)
 		t.Fatalf("saving the job ended on %s (status %d)", p.Path, p.Status)
 	}
 	p.Shows(t, "Saved job 1001: Oil change.",
-		"Skipped notes.jpg: it isn't a JPEG, PNG or HEIC photo.",
+		"Skipped notes.jpg: it isn't a JPEG, PNG, HEIC or PDF file.",
 		"Skipped huge.jpg: it is over 25 MB.",
 		"Skipped broken.jpg: the app couldn't read it as a photo.")
 	if got := partsReceiptCells(p); len(got) != 1 || got[0] != "1 parts receipt" {
@@ -311,7 +311,7 @@ func TestAnArchivedVehiclesPartsReceiptsCanBeOpenedButNotChanged(t *testing.T) {
 	panelPath := accordPage + "/jobs/1001/parts-receipts"
 	panel := b.Get(panelPath)
 	panel.Shows(t, "This vehicle is archived, so bring it back to add or remove parts receipts.")
-	panel.Lacks(t, "Remove", "Add photos")
+	panel.Lacks(t, "Remove", "Add parts receipts")
 	if len(photos(t, panel)) != 1 {
 		t.Errorf("the archived vehicle's job does not show its parts receipt")
 	}
@@ -332,7 +332,7 @@ func TestAddingOnlyRefusedFilesToAJobShowsItsPartsReceiptsAgainWithWhy(t *testin
 	if p.Status != http.StatusUnprocessableEntity || p.Path != panelPath {
 		t.Fatalf("adding only a refused file ended on %s with status %d, want the parts receipts and 422", p.Path, p.Status)
 	}
-	p.Shows(t, "Parts receipts", "Skipped notes.jpg: it isn't a JPEG, PNG or HEIC photo.", "No parts receipts on this job yet.")
+	p.Shows(t, "Parts receipts", "Skipped notes.jpg: it isn't a JPEG, PNG, HEIC or PDF file.", "No parts receipts on this job yet.")
 	// The message is about that upload only.
 	b.Get(panelPath).Lacks(t, "Skipped")
 }

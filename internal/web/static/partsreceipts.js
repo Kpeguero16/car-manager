@@ -1,6 +1,6 @@
 // Parts receipts on the job form and on a job's parts receipts. He picks
 // files with the button or drags them anywhere onto the page. The browser
-// leaves out a file that isn't a JPEG, PNG or HEIC photo or is over 25 MB,
+// leaves out a file that isn't a JPEG, PNG, HEIC or PDF file or is over 25 MB,
 // and one that would take the files on one save past what the app takes in
 // one form, and says so. The limits and reasons come from the server, on
 // the file field, so both say the same. The server checks every file again.
@@ -31,7 +31,7 @@
   function problem(file) {
     const name = file.name.toLowerCase();
     const known = types.includes(file.type) || (!file.type && endings.some((e) => name.endsWith(e)));
-    if (!known) return limits.notAPhoto;
+    if (!known) return limits.unsupported;
     if (file.size > maxSize) return limits.tooBig;
     return "";
   }
@@ -82,7 +82,7 @@
       } else {
         const badge = document.createElement("span");
         badge.className = "badge";
-        badge.textContent = "HEIC";
+        badge.textContent = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf") ? "PDF" : "HEIC";
         chip.append(badge);
       }
       const name = document.createElement("span");

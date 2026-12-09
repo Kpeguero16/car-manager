@@ -79,6 +79,7 @@ var upgrades = []string{
 		name   TEXT NOT NULL
 	) STRICT;
 	CREATE INDEX parts_receipts_job ON parts_receipts (job_id);`,
+	`ALTER TABLE parts_receipts ADD COLUMN pdf_pages INTEGER NOT NULL DEFAULT 0 CHECK (pdf_pages >= 0);`,
 }
 
 // Setting keys.
