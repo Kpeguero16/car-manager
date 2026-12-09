@@ -4,7 +4,7 @@
 
 A small, self-hosted app for one mechanic who works on customers' cars. He logs each job, sees what he spent against what he charged, and prints a car's service history.
 
-The design is settled and there is a [clickable prototype](https://khalilpeguero.me/car-manager/). The real app is being built. So far it has the setup screen, sign-in, the vehicle list (where the mechanic adds, edits, finds, archives and deletes vehicles), logging, editing and deleting a job, "All jobs", photos of parts receipts on a job, and the Settings tab. The Prices tab has the price list, where he adds, changes and removes services. Money shows charged, spent and profit for a year or for all time, by month and by vehicle. The Export tab prints a vehicle's service history and My records, and each job prints a customer receipt.
+The app runs on the mechanic's OpenMediaVault NAS. See the [install guide](docs/install.md) for setup, updates and backups. The [clickable prototype](https://khalilpeguero.me/car-manager/) shows the original design.
 
 ![The job form above a car's service history](docs/screenshots/cars-and-jobs.png)
 
@@ -92,9 +92,9 @@ Where it runs:
 
 How it is built:
 
-- It will be written in Go. The server renders the pages, with a little hand-written JavaScript and no framework.
+- It is written in Go. The server renders the pages, with a little hand-written JavaScript and no framework.
 - It keeps its records in a SQLite database and the parts receipt files in a folder beside it.
-- The database file sits on the NAS's own disk, through a Docker volume. It does not go on a network share, because file locking can be unreliable there.
+- The database file sits on the NAS's own disk, through a Docker bind mount. It does not go on a network share, because file locking can be unreliable there.
 - When he attaches a JPEG, PNG or HEIC photo, the app turns it into a JPEG of at most 2000 pixels on its long side and does not keep the original. When he attaches a PDF, the app keeps it and also makes a picture of each page, so My records can print its first 20 pages.
 
 Backups:
@@ -115,13 +115,9 @@ What it changes from the prototype:
 
 [GLOSSARY.md](GLOSSARY.md) defines the words the app uses. [docs/adr/](docs/adr/) records the decisions that are hard to undo.
 
-Not decided yet:
-
-- Which NAS software he has, such as Synology or QNAP. The install guide depends on it.
-
 ## Working on the code
 
-You need Go, and `vipsthumbnail` from libvips to convert photos of parts receipts: `libvips-tools` on Debian and Ubuntu, `vips` in Homebrew. The browser test also needs Google Chrome or Chromium.
+To run the tests outside Docker, install Go, libvips, Poppler and Google Chrome or Chromium. On Debian and Ubuntu the conversion packages are `libvips-tools` and `poppler-utils`. Homebrew calls them `vips` and `poppler`.
 
 Run the app, with its database in `./data`:
 
@@ -149,4 +145,6 @@ go test ./...
 
 Tests start the whole app on an empty temporary folder and set its clock. Most send HTTP requests and read the pages that come back. One drives headless Chrome through setup, sign-out, sign-in, adding vehicles, the search box, the job form, attaching a parts receipt, the form and filter on "All jobs", and editing a job. Another checks the "show archived" switch. They skip when Chrome is missing, except in CI, where they fail. The parts receipt tests upload the sample files in `internal/app/testdata/parts-receipts`. Without `vipsthumbnail` they skip, and the browser test leaves out its check of the saved photos, except in CI, where both fail.
 
-On every pull request, GitHub Actions runs the tests, `gofmt`, `go vet`, and a gocritic check for variables that hide an imported package. They run in the Debian 13 Go image, and each run first installs Chromium, which stands in for Chrome, and the tools for converting parts receipts.
+On every pull request, GitHub Actions runs both Go test seams, formatting, `go vet` and the gocritic import-shadowing check in the Dockerfile's `test` stage. That stage adds Go and Chromium to the same Debian 13 layer that supplies libvips and Poppler to the released image.
+
+The maintainer chooses when to push the first version tag. A tag in the form `v1.2.3` publishes a Linux AMD64 image to `ghcr.io/kpeguero16/car-manager` under that tag and `latest`. The tagged version appears in Settings. After the first publish, the maintainer needs to make the package public so the NAS can pull it without a GitHub login.
