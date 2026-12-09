@@ -8,6 +8,19 @@
 // On the job form the files wait, shown small with their names, until he
 // saves the job. On a job's parts receipts they are sent at once.
 (function () {
+  // Sending at once loads another page, so what the browser left out of that
+  // upload waits in this tab for it. Every page runs this and takes the
+  // message, so one from an upload that ended somewhere else, such as the
+  // sign-in page, doesn't show up later.
+  const leftKey = "garage-left-out";
+  let waiting = null;
+  try {
+    waiting = JSON.parse(sessionStorage.getItem(leftKey));
+    sessionStorage.removeItem(leftKey);
+  } catch {
+    // Without storage the files are still sent, and the message is lost.
+  }
+
   const input = document.querySelector('input[type="file"][name="parts_receipt"]');
   if (!input) return;
   const form = input.form;
@@ -18,7 +31,7 @@
   const limits = input.dataset;
   const maxSize = Number(limits.maxSize);
   const maxChosen = Number(limits.maxChosen);
-  const heicBrands = ["heic", "heix", "heim", "heis", "hevc", "hevx"];
+  const heicBrands = limits.heicBrands.split(" ");
   // The browser can show these small before sending. It can't show HEIC.
   const shown = ["image/jpeg", "image/png"];
   let chosen = [];
@@ -26,9 +39,11 @@
 
   // A file's first bytes say what it is, whatever its name or the type the
   // browser guesses from the name. The server looks for the same ones, in
-  // the partsreceipts package.
+  // the partsreceipts package. kindOf gives "" for another kind of file, and
+  // null for one the browser can't read.
   async function kindOf(file) {
-    const bytes = await file.slice(0, 64).arrayBuffer().catch(() => new ArrayBuffer(0));
+    const bytes = await file.slice(0, 64).arrayBuffer().catch(() => null);
+    if (!bytes) return null;
     // One character for each byte, to compare the bytes as text.
     const head = String.fromCharCode(...new Uint8Array(bytes));
     if (head.startsWith("%PDF-")) return "application/pdf";
@@ -50,22 +65,23 @@
     left.hidden = !text;
   }
 
-  // Sending at once loads the page again, so what the browser left out of
-  // that upload waits in this tab for the next page to show.
-  const leftKey = "garage-left-out " + form.action;
-  if (sendAtOnce) {
-    say(sessionStorage.getItem(leftKey) || "");
-    sessionStorage.removeItem(leftKey);
-  }
+  if (waiting && waiting.to === form.action) say(waiting.text);
+
+  // True once this page has started an upload. Files picked while it is on
+  // its way join it, so its messages add up.
+  let sending = false;
+  let messages = [];
 
   async function take(files) {
     const kinds = await Promise.all(files.map(kindOf));
-    const messages = [];
+    if (!sending) messages = [];
+    const before = chosen.length;
     let total = chosen.reduce((sum, {file}) => sum + file.size, 0);
     for (const [i, file] of files.entries()) {
       const kind = kinds[i];
       let why = "";
-      if (!kind) why = limits.unsupported;
+      if (kind === null) why = limits.unreadable;
+      else if (!kind) why = limits.unsupported;
       else if (file.size > maxSize) why = limits.tooBig;
       else if (total + file.size > maxChosen) why = limits.tooMuch;
       if (why) {
@@ -77,10 +93,18 @@
     }
     say(messages.join(" "));
     keep();
-    if (sendAtOnce && chosen.length) {
-      sessionStorage.setItem(leftKey, left.textContent);
-      form.submit();
+    if (!sendAtOnce) return;
+    const added = chosen.length > before;
+    sending = sending || added;
+    if (!sending) return;
+    if (messages.length) {
+      try {
+        sessionStorage.setItem(leftKey, JSON.stringify({to: form.action, text: left.textContent}));
+      } catch {
+        // The files matter more than the message.
+      }
     }
+    if (added) form.submit();
   }
 
   // Finish checking one selection before adding the next.

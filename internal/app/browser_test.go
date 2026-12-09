@@ -434,11 +434,7 @@ func allJobsInChrome(t *testing.T, ctx context.Context, appURL string) {
 	}
 	read := func(script string) string {
 		t.Helper()
-		v, err := chromedp.Run(ctx, chromedp.Evaluate[string](script))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return v
+		return evalString(t, ctx, script)
 	}
 	// pick picks the vehicle named name in the picker, as a click on it
 	// would.
@@ -600,11 +596,7 @@ func editJobInChrome(t *testing.T, ctx context.Context, appURL string) {
 	}
 	read := func(script string) string {
 		t.Helper()
-		v, err := chromedp.Run(ctx, chromedp.Evaluate[string](script))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return v
+		return evalString(t, ctx, script)
 	}
 	// form reads the picked services and the two amounts.
 	form := func() string {
@@ -665,10 +657,10 @@ func editJobInChrome(t *testing.T, ctx context.Context, appURL string) {
 // TestShowArchivedInABrowser checks the "show archived" switch, which runs
 // in the browser over the rows on the page, together with the search box.
 func TestShowArchivedInABrowser(t *testing.T) {
-	ctx := newChrome(t)
 	a, b := setUp(t)
 	addVehicle(t, b, accord)
 	archive(t, b, addVehicle(t, b, f150).Path)
+	ctx := signedInChrome(t, a.URL)
 
 	do := func(steps ...chromedp.Action[chromedp.Void]) {
 		t.Helper()
@@ -685,12 +677,7 @@ func TestShowArchivedInABrowser(t *testing.T) {
 		return strings.Join(rows, ", ")
 	}
 
-	do(
-		chromedp.Navigate(a.URL+"/signin"),
-		chromedp.SendKeys(chromedp.CSS(`input[name="password"]`), password),
-		chromedp.Click(chromedp.CSS(`button[type="submit"]`)),
-		chromedp.WaitVisible(chromedp.CSS(`#show-archived`)),
-	)
+	do(chromedp.WaitVisible(chromedp.CSS(`#show-archived`)))
 	if got := shown(); got != "2014 Honda Accord" {
 		t.Errorf("with the switch off the list shows %q, want only the Accord", got)
 	}
@@ -731,7 +718,6 @@ func TestShowArchivedInABrowser(t *testing.T) {
 // sheet, in black on white, and Chrome saves it as a PDF that holds the
 // whole sheet and nothing else.
 func TestEachPrintoutPrintsOnlyItsSheetInBlackOnWhite(t *testing.T) {
-	ctx := newChrome(t)
 	a, b := setUp(t)
 	accordPage := addVehicle(t, b, accord).Path
 	// More jobs than fit on one sheet of paper, so a printout cut off at
@@ -742,28 +728,13 @@ func TestEachPrintoutPrintsOnlyItsSheetInBlackOnWhite(t *testing.T) {
 	}
 	tacomaPage := addVehicle(t, b, tacoma).Path
 
-	if err := chromedp.Do(ctx,
-		chromedp.Navigate(a.URL+"/signin"),
-		chromedp.SendKeys(chromedp.CSS(`input[name="password"]`), password),
-		chromedp.Click(chromedp.CSS(`button[type="submit"]`)),
-		chromedp.WaitVisible(chromedp.CSS(`nav.tabs`)),
-	); err != nil {
-		t.Fatal(err)
-	}
+	ctx := signedInChrome(t, a.URL)
 
 	do := func(t *testing.T, steps ...chromedp.Action[chromedp.Void]) {
 		t.Helper()
 		if err := chromedp.Do(ctx, steps...); err != nil {
 			t.Fatal(err)
 		}
-	}
-	read := func(t *testing.T, script string) string {
-		t.Helper()
-		v, err := chromedp.Run(ctx, chromedp.Evaluate[string](script))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return v
 	}
 	// next does step, which leads to another page, and waits for that
 	// page's printout. It returns the printout's title and the name under
@@ -776,7 +747,7 @@ func TestEachPrintoutPrintsOnlyItsSheetInBlackOnWhite(t *testing.T) {
 		if err := chromedp.Do(wait, chromedp.WaitVisible(chromedp.CSS(`body:not([data-before]) .sheet`))); err != nil {
 			t.Fatalf("%s opened no printout: %v", step, err)
 		}
-		return read(t, `document.querySelector(".sheet-t").textContent + " " + document.querySelector(".sheet-s").textContent`)
+		return evalString(t, ctx, `document.querySelector(".sheet-t").textContent + " " + document.querySelector(".sheet-s").textContent`)
 	}
 	opens := func(t *testing.T, step string, action chromedp.Action[chromedp.Void], want string) {
 		t.Helper()
@@ -852,24 +823,24 @@ func TestEachPrintoutPrintsOnlyItsSheetInBlackOnWhite(t *testing.T) {
 			// for the one window.print opens and counts the times it opens.
 			do(t, chromedp.Evaluate[chromedp.Void](`window.printed = 0; window.print = () => window.printed++`),
 				chromedp.Click(chromedp.CSS(`#print`)))
-			if got := read(t, `String(window.printed)`); got != "1" {
+			if got := evalString(t, ctx, `String(window.printed)`); got != "1" {
 				t.Errorf("pressing Print / Save PDF opened the print dialog %s times, want once", got)
 			}
 
 			// On the dark screen the text is light, so what follows tests
 			// the print stylesheet.
-			if got := read(t, `getComputedStyle(document.body).color`); got == "rgb(0, 0, 0)" {
+			if got := evalString(t, ctx, `getComputedStyle(document.body).color`); got == "rgb(0, 0, 0)" {
 				t.Fatalf("on the dark screen the text is already %s", got)
 			}
 			emulate("print")
-			shown := read(t, `document.body.innerText.replace(/\s+/g, " ").trim()`)
-			sheet := read(t, `document.querySelector(".sheet").innerText.replace(/\s+/g, " ").trim()`)
+			shown := evalString(t, ctx, `document.body.innerText.replace(/\s+/g, " ").trim()`)
+			sheet := evalString(t, ctx, `document.querySelector(".sheet").innerText.replace(/\s+/g, " ").trim()`)
 			if shown != sheet {
 				t.Errorf("printing shows\n%s\nwant only the sheet\n%s", shown, sheet)
 			}
 			// Every element from the page down to the sheet, and every one
 			// inside it, has black text and a white background or none.
-			colors := read(t, `{
+			colors := evalString(t, ctx, `{
 				const all = [...document.querySelectorAll(".sheet *")];
 				for (let e = document.querySelector(".sheet"); e; e = e.parentElement) all.push(e);
 				all.flatMap((e) => {
@@ -910,12 +881,12 @@ func TestEachPrintoutPrintsOnlyItsSheetInBlackOnWhite(t *testing.T) {
 
 func TestMyRecordsPrintsPartsReceiptsOnANewPageUnlessTurnedOff(t *testing.T) {
 	needsPoppler(t)
-	ctx := newChrome(t)
 	b, vehicle := vehicleWithJobs(t)
 	j := job{date: "2026-11-18", spent: "41.37", services: []string{"Oil change"}}
 	logJob(t, b, vehicle, j)
 	pdfFile := sample(t, "parts-receipt-3-pages.pdf", "Parts store.dat")
 	appURL := b.App().URL
+	ctx := signedInChrome(t, appURL)
 
 	do := func(steps ...chromedp.Action[chromedp.Void]) {
 		t.Helper()
@@ -935,11 +906,7 @@ func TestMyRecordsPrintsPartsReceiptsOnANewPageUnlessTurnedOff(t *testing.T) {
 	}
 
 	const toggle = `button[role="switch"][name="parts-receipts"]`
-	do(chromedp.Navigate(appURL+"/signin"),
-		chromedp.SendKeys(chromedp.CSS(`input[name="password"]`), password),
-		chromedp.Click(chromedp.CSS(`button[type="submit"]`)),
-		chromedp.WaitVisible(chromedp.CSS(`nav.tabs`)),
-		chromedp.Navigate(appURL+vehicle+"/jobs/1001/parts-receipts"),
+	do(chromedp.Navigate(appURL+vehicle+"/jobs/1001/parts-receipts"),
 		chromedp.WaitVisible(chromedp.CSS(`#parts-receipts`)))
 	do(chromedp.Evaluate[chromedp.Void](`(() => {
 		const pdf = Uint8Array.from(atob(`+strconv.Quote(base64.StdEncoding.EncodeToString(pdfFile.Content))+`), (c) => c.charCodeAt(0));
@@ -982,9 +949,19 @@ func signedInChrome(t *testing.T, appURL string) context.Context {
 	return ctx
 }
 
-// named copies a sample parts receipt to a file with the given name, for the
-// browser to pick, and returns its path.
-func named(t *testing.T, dir, file, name string) string {
+// evalString runs script on the page and returns the string it gives.
+func evalString(t *testing.T, ctx context.Context, script string) string {
+	t.Helper()
+	got, err := chromedp.Run(ctx, chromedp.Evaluate[string](script))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+// copySample copies a sample parts receipt to a file with the given name, for
+// the browser to pick, and returns its path.
+func copySample(t *testing.T, dir, file, name string) string {
 	t.Helper()
 	path := filepath.Join(dir, name)
 	if err := os.WriteFile(path, sample(t, file, name).Content, 0o600); err != nil {
@@ -1000,10 +977,10 @@ func TestInABrowserAPartsReceiptIsTakenByItsContentNotItsName(t *testing.T) {
 	ctx := signedInChrome(t, appURL)
 	dir := t.TempDir()
 	files := []string{
-		named(t, dir, "receipt.png", "scan"),
-		named(t, dir, "wide.jpg", "photo.txt"),
-		named(t, dir, "iphone-portrait.heic", "phone.dat"),
-		named(t, dir, "not-a-photo.jpg", "notes.jpg"),
+		copySample(t, dir, "receipt.png", "scan"),
+		copySample(t, dir, "wide.jpg", "photo.txt"),
+		copySample(t, dir, "iphone-portrait.heic", "phone.dat"),
+		copySample(t, dir, "not-a-photo.jpg", "notes.jpg"),
 	}
 	if err := chromedp.Do(ctx, chromedp.Navigate(appURL+vehicle+"/jobs/1001/edit"),
 		chromedp.WaitVisible(chromedp.CSS(`#job-form`)),
@@ -1011,15 +988,12 @@ func TestInABrowserAPartsReceiptIsTakenByItsContentNotItsName(t *testing.T) {
 		chromedp.WaitVisible(chromedp.CSS(`#job-form [data-left]:not([hidden])`))); err != nil {
 		t.Fatal(err)
 	}
-	read := func(js string) string {
-		t.Helper()
-		got, err := chromedp.Run(ctx, chromedp.Evaluate[string](js))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return got
+	// A list of types would grey out, in the dialog, a photo with another
+	// name.
+	if accept := evalString(t, ctx, `document.querySelector('#job-form input[name="parts_receipt"]').accept`); accept != "" {
+		t.Errorf("the file dialog offers only %q, want every file", accept)
 	}
-	waiting := read(`[...document.querySelectorAll("#job-form .fchip .fname")].map((s) => s.textContent).join(", ")
+	waiting := evalString(t, ctx, `[...document.querySelectorAll("#job-form .fchip .fname")].map((s) => s.textContent).join(", ")
 		+ " | " + document.querySelector("#job-form [data-left]").textContent`)
 	if want := "scan, photo.txt, phone.dat | Left out notes.jpg: it isn't a JPEG, PNG, HEIC or PDF file."; waiting != want {
 		t.Fatalf("after picking four files the form reads %q, want %q", waiting, want)
@@ -1056,15 +1030,15 @@ func TestInABrowserTheReasonAPartsReceiptWasLeftOutStaysAfterTheOthersAreSent(t 
 	ctx := signedInChrome(t, appURL)
 	dir := t.TempDir()
 	files := []string{
-		named(t, dir, "receipt.png", "scan.png"),
-		named(t, dir, "not-a-photo.jpg", "notes.txt"),
-		named(t, dir, "over-25-mb.jpg", "huge.jpg"),
+		copySample(t, dir, "receipt.png", "scan.png"),
+		copySample(t, dir, "not-a-photo.jpg", "notes.txt"),
+		copySample(t, dir, "over-25-mb.jpg", "huge.jpg"),
 	}
 	panel := appURL + vehicle + "/jobs/1001/parts-receipts"
 	// The good photo is sent at once, which loads the page again.
 	if err := chromedp.Do(ctx, chromedp.Navigate(panel),
 		chromedp.WaitVisible(chromedp.CSS(`#parts-receipts`)),
-		chromedp.SetUploadFiles(chromedp.CSS(`#parts-receipts input[name="parts_receipt"]`), files),
+		pickOnPanel(files...),
 		chromedp.WaitVisible(chromedp.CSS(`#parts-receipts .rcard`))); err != nil {
 		t.Fatal(err)
 	}
@@ -1072,17 +1046,8 @@ func TestInABrowserTheReasonAPartsReceiptWasLeftOutStaysAfterTheOthersAreSent(t 
 	if _, err := chromedp.Run(ctx, chromedp.Poll[bool](`document.readyState === "complete"`)); err != nil {
 		t.Fatal(err)
 	}
-	left := func() string {
-		t.Helper()
-		got, err := chromedp.Run(ctx, chromedp.Evaluate[string](
-			`[...document.querySelectorAll("#parts-receipts .msg:not([hidden])")].map((m) => m.textContent).join(" | ")`))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return got
-	}
 	want := "Left out notes.txt: it isn't a JPEG, PNG, HEIC or PDF file. Left out huge.jpg: it is over 25 MB."
-	if got := left(); got != want {
+	if got := evalString(t, ctx, panelMessages); got != want {
 		t.Errorf("after sending the good photo the page says %q, want %q", got, want)
 	}
 
@@ -1091,8 +1056,139 @@ func TestInABrowserTheReasonAPartsReceiptWasLeftOutStaysAfterTheOthersAreSent(t 
 		chromedp.WaitVisible(chromedp.CSS(`#parts-receipts .rcard`))); err != nil {
 		t.Fatal(err)
 	}
-	if got := left(); got != "" {
+	if got := evalString(t, ctx, panelMessages); got != "" {
 		t.Errorf("opening the parts receipts again still says %q", got)
+	}
+}
+
+// pickOnPanel picks files with the button on a job's parts receipts.
+func pickOnPanel(files ...string) chromedp.Action[chromedp.Void] {
+	return chromedp.SetUploadFiles(chromedp.CSS(`#parts-receipts input[name="parts_receipt"]`), files)
+}
+
+// panelMessages reads the messages a job's parts receipts show.
+const panelMessages = `[...document.querySelectorAll("#parts-receipts .msg:not([hidden])")].map((m) => m.textContent).join(" | ")`
+
+// panelInChrome logs a job and opens its parts receipts in a signed-in tab.
+// It returns the tab, the vehicle's page and the address of the parts
+// receipts.
+func panelInChrome(t *testing.T) (ctx context.Context, b *apptest.Browser, vehicle, panel string) {
+	t.Helper()
+	b, vehicle = vehicleWithJobs(t)
+	logJob(t, b, vehicle, job{date: "2026-11-18", services: []string{"Oil change"}})
+	panel = b.App().URL + vehicle + "/jobs/1001/parts-receipts"
+	ctx = signedInChrome(t, b.App().URL)
+	if err := chromedp.Do(ctx, chromedp.Navigate(panel),
+		chromedp.WaitVisible(chromedp.CSS(`#parts-receipts`))); err != nil {
+		t.Fatal(err)
+	}
+	return ctx, b, vehicle, panel
+}
+
+func TestInABrowserAPartsReceiptThatCannotBeReadSaysSo(t *testing.T) {
+	ctx, _, _, _ := panelInChrome(t)
+	photo := copySample(t, t.TempDir(), "receipt.png", "scan.png")
+	if err := chromedp.Do(ctx,
+		chromedp.Evaluate[chromedp.Void](`Blob.prototype.arrayBuffer = () => Promise.reject(new Error("gone"))`),
+		pickOnPanel(photo),
+		chromedp.WaitVisible(chromedp.CSS(`#parts-receipts [data-left]:not([hidden])`))); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := evalString(t, ctx, panelMessages), "Left out scan.png: the app couldn't read it."; got != want {
+		t.Errorf("the page says %q, want %q", got, want)
+	}
+}
+
+func TestInABrowserALeftOutMessageDoesNotComeBackLater(t *testing.T) {
+	ctx, b, vehicle, panel := panelInChrome(t)
+	dir := t.TempDir()
+	files := []string{
+		copySample(t, dir, "receipt.png", "scan.png"),
+		copySample(t, dir, "not-a-photo.jpg", "notes.txt"),
+	}
+	// The vehicle is archived from another computer while the page is open,
+	// so the upload ends on the archived notice.
+	archive(t, b, vehicle)
+	if err := chromedp.Do(ctx, pickOnPanel(files...),
+		chromedp.WaitVisible(chromedp.Search(`//*[contains(text(), "bring it back to change the job")]`))); err != nil {
+		t.Fatal(err)
+	}
+	b.Post(vehicle+"/bring-back", nil)
+	if err := chromedp.Do(ctx, chromedp.Navigate(panel),
+		chromedp.WaitVisible(chromedp.CSS(`#parts-receipts`))); err != nil {
+		t.Fatal(err)
+	}
+	if got := evalString(t, ctx, panelMessages); got != "" {
+		t.Errorf("with nothing just sent the page says %q", got)
+	}
+}
+
+func TestInABrowserASecondPickKeepsTheReasonFromTheFirst(t *testing.T) {
+	needsVips(t)
+	ctx, _, _, _ := panelInChrome(t)
+	dir := t.TempDir()
+	do := func(steps ...chromedp.Action[chromedp.Void]) {
+		t.Helper()
+		if err := chromedp.Do(ctx, steps...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitFor := func(script string) {
+		t.Helper()
+		if _, err := chromedp.Run(ctx, chromedp.Poll[bool](script)); err != nil {
+			t.Fatalf("waiting for %s: %v", script, err)
+		}
+	}
+	// Hold the upload back, as a slow one would, and count the tries.
+	do(chromedp.Evaluate[chromedp.Void](`window.sent = 0; document.querySelector("#parts-receipts").submit = () => window.sent++`))
+	do(pickOnPanel(
+		copySample(t, dir, "receipt.png", "first.png"),
+		copySample(t, dir, "not-a-photo.jpg", "notes.txt")))
+	waitFor(`window.sent === 1`)
+	do(pickOnPanel(copySample(t, dir, "receipt.png", "second.png")))
+	waitFor(`window.sent === 2`)
+	// A pick with nothing to send doesn't start the upload again.
+	do(pickOnPanel(copySample(t, dir, "not-a-photo.jpg", "list.txt")))
+	waitFor(`document.querySelector("#parts-receipts [data-left]").textContent.includes("list.txt")`)
+	if sent := evalString(t, ctx, `String(window.sent)`); sent != "2" {
+		t.Errorf("the upload started %s times, want 2", sent)
+	}
+	want := "Left out notes.txt: it isn't a JPEG, PNG, HEIC or PDF file. Left out list.txt: it isn't a JPEG, PNG, HEIC or PDF file."
+	if got := evalString(t, ctx, panelMessages); got != want {
+		t.Errorf("while sending the page says %q, want %q", got, want)
+	}
+
+	// The upload arrives.
+	do(chromedp.Evaluate[chromedp.Void](`HTMLFormElement.prototype.submit.call(document.querySelector("#parts-receipts"))`),
+		chromedp.WaitVisible(chromedp.CSS(`#parts-receipts .rcard:nth-child(2)`)))
+	waitFor(`document.readyState === "complete"`)
+	if got := evalString(t, ctx, panelMessages); got != want {
+		t.Errorf("after sending the page says %q, want %q", got, want)
+	}
+}
+
+func TestInABrowserPartsReceiptsAreSentWhenTheBrowserHasNoStorage(t *testing.T) {
+	needsVips(t)
+	ctx, _, _, panel := panelInChrome(t)
+	dir := t.TempDir()
+	files := []string{
+		copySample(t, dir, "receipt.png", "scan.png"),
+		copySample(t, dir, "not-a-photo.jpg", "notes.txt"),
+	}
+	// A browser that blocks storage throws when the page asks for it.
+	blockStorage := chromedp.Func(func(ctx context.Context, tg *chromedp.Target) error {
+		_, err := cdp.Call(ctx, tg, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{
+			Source: `Object.defineProperty(window, "sessionStorage", { get() { throw new DOMException("blocked", "SecurityError"); } })`,
+		})
+		return err
+	})
+	wait, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if err := chromedp.Do(wait, blockStorage, chromedp.Navigate(panel),
+		chromedp.WaitVisible(chromedp.CSS(`#parts-receipts`)),
+		pickOnPanel(files...),
+		chromedp.WaitVisible(chromedp.CSS(`#parts-receipts .rcard`))); err != nil {
+		t.Fatalf("the good photo was not sent: %v", err)
 	}
 }
 
