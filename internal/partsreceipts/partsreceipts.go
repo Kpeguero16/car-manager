@@ -21,6 +21,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -37,14 +39,18 @@ const timeLimit = 2 * time.Minute
 // The reasons the app gives for leaving a file out. The browser shows the
 // same words when it leaves a file out before sending.
 const (
-	ReasonUnsupported     = "it isn't a JPEG, PNG, HEIC or PDF file"
-	ReasonTooBig          = "it is over 25 MB"
+	ReasonUnsupported = "it isn't a JPEG, PNG, HEIC or PDF file"
+	ReasonTooBig      = "it is over 25 MB"
+	// ReasonUnreadable is for a file the browser can't open to check.
+	ReasonUnreadable      = "the app couldn't read it"
 	reasonUnreadablePhoto = "the app couldn't read it as a photo"
 	reasonNotStored       = "the app couldn't store it, so try it again"
 )
 
-// Accept lists the media types and usual extensions a file field offers.
-const Accept = "image/jpeg,image/png,image/heic,image/heif,.jpg,.jpeg,.png,.heic,.heif,application/pdf,.pdf"
+// HEICBrands are the brands that mark an HEIC file's ftyp box, with spaces
+// between them: an iPhone writes "heic". The browser checks for the same
+// ones before sending.
+const HEICBrands = "heic heix heim heis hevc hevx"
 
 // Problem is a file the app left out, with the sentence the mechanic reads,
 // such as "Skipped notes.jpg: it isn't a JPEG, PNG, HEIC or PDF file."
@@ -169,8 +175,6 @@ func readHead(path string) ([]byte, error) {
 var (
 	jpegMagic = []byte{0xFF, 0xD8, 0xFF}
 	pngMagic  = []byte("\x89PNG\r\n\x1a\n")
-	// The brands of an HEIC file's ftyp box: an iPhone writes "heic".
-	heicBrands = map[string]bool{"heic": true, "heix": true, "heim": true, "heis": true, "hevc": true, "hevx": true}
 )
 
 // isPhoto reports whether the file that starts with head is a JPEG, a PNG or
@@ -188,11 +192,12 @@ func isPhoto(head []byte) bool {
 	if size < 16 || size > len(head) {
 		size = len(head)
 	}
-	if heicBrands[string(head[8:12])] {
+	brands := strings.Fields(HEICBrands)
+	if slices.Contains(brands, string(head[8:12])) {
 		return true
 	}
 	for i := 16; i+4 <= size; i += 4 {
-		if heicBrands[string(head[i:i+4])] {
+		if slices.Contains(brands, string(head[i:i+4])) {
 			return true
 		}
 	}

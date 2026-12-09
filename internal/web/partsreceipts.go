@@ -45,24 +45,26 @@ const (
 // the server.
 type fileField struct {
 	Label       string
-	Accept      string
 	MaxSize     int
 	MaxChosen   int
+	HEICBrands  string
 	Unsupported string
 	TooBig      string
 	TooMuch     string
+	Unreadable  string
 }
 
 // newFileField is the file field whose button says "+ " and label.
 func newFileField(label string) fileField {
 	return fileField{
 		Label:       label,
-		Accept:      partsreceipts.Accept,
 		MaxSize:     partsreceipts.MaxSize,
 		MaxChosen:   maxChosen,
+		HEICBrands:  partsreceipts.HEICBrands,
 		Unsupported: partsreceipts.ReasonUnsupported,
 		TooBig:      partsreceipts.ReasonTooBig,
 		TooMuch:     fmt.Sprintf("the files on one save can't add up to more than %d MB, so add it later", maxChosen>>20),
+		Unreadable:  partsreceipts.ReasonUnreadable,
 	}
 }
 
