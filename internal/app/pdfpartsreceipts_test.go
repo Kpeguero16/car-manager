@@ -13,6 +13,7 @@ import (
 
 	"garage/internal/app"
 	"garage/internal/apptest"
+	"garage/internal/clock"
 )
 
 func needsPoppler(t *testing.T) {
@@ -29,7 +30,10 @@ func needsPoppler(t *testing.T) {
 
 func TestAPDFPartsReceiptKeepsTheOriginalAndItsPagePictures(t *testing.T) {
 	needsPoppler(t)
-	b, vehicle := vehicleWithJobs(t)
+	a := apptest.StartIn(t, filepath.Join(t.TempDir(), "Garage [local]"), clock.NewManual(apptest.Start))
+	b := a.Browser()
+	b.SetUp(password, "Main Street Garage")
+	vehicle := addVehicle(t, b, accord).Path
 	pdf := sample(t, "parts-receipt-3-pages.pdf", "Parts store.dat")
 	broken := apptest.File{Name: "broken.pdf", Content: []byte("%PDF-1.4\nnot a PDF document")}
 	j := job{date: "2026-11-18", spent: "41.37", services: []string{"Oil change"}}

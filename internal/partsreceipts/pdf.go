@@ -66,15 +66,21 @@ func (f *Folder) addPDF(ctx context.Context, name, in string) (StoredFile, error
 	}
 	// Poppler zero-pads the page numbers to the width of the page count.
 	// Sorting the generated names therefore puts the pictures in page order.
-	pictures, err := filepath.Glob(prefix + "-*.jpg")
-	if err != nil || len(pictures) != result.PictureCount() {
-		return StoredFile{}, unreadablePDF(name, fmt.Errorf("expected %d page pictures, got %d", result.PictureCount(), len(pictures)))
+	entries, err := os.ReadDir(staging)
+	if err != nil {
+		return StoredFile{}, fmt.Errorf("partsreceipts: list PDF page pictures: %w", err)
 	}
-	for _, path := range pictures {
+	if len(entries) != result.PictureCount() {
+		return StoredFile{}, unreadablePDF(name, fmt.Errorf("expected %d page pictures, got %d", result.PictureCount(), len(entries)))
+	}
+	pictures := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		path := filepath.Join(staging, entry.Name())
 		head, err := readHead(path)
 		if err != nil || !bytes.HasPrefix(head, jpegMagic) {
 			return StoredFile{}, unreadablePDF(name, fmt.Errorf("conversion did not produce a JPEG"))
 		}
+		pictures = append(pictures, path)
 	}
 	original := filepath.Join(staging, stored)
 	if err := copyPDF(in, original); err != nil {
