@@ -6,14 +6,14 @@ The OpenMediaVault screens below come from the OMV-Extras documentation for Open
 
 ## Install
 
-1. Follow **Docker in OpenMediaVault 8** above to install OMV-Extras, Docker and the Compose plugin. In **Services > Compose > Settings**, choose a shared folder for **Compose Files**. This folder holds the app's configuration. Keep the app's data in a separate folder on a local disk.
-2. Open an administrator shell on the NAS. In this command, replace `/path/on/nas/garage-data` with the full path to a new folder on the local disk. The command gives the app's user, number 10001, permission to write there.
+1. Install OMV-Extras, Docker and the Compose plugin using the guide for your version. In **Services > Compose > Settings**, choose a shared folder for **Compose Files**. This folder holds the app's configuration. Keep the app's data in a separate folder on a local disk. [Docker in OpenMediaVault 8](https://wiki.omv-extras.org/doku.php?id=omv8:docker_in_omv), [Docker in OpenMediaVault 7](https://wiki.omv-extras.org/doku.php?id=omv7:docker_in_omv).
+2. In **Storage > Shared Folders**, add a folder named `garage-data` and select a local disk. Copy the folder's **Absolute Path**. Use the NAS's keyboard and screen to sign in as `root`, or use your existing private SSH connection as `root`. Run this command with the path you copied. It gives the app's user, number 10001, permission to write there. [OpenMediaVault shared folders](https://docs.openmediavault.org/en/stable/administration/storage/sharedfolders.html).
 
    ```sh
    install -d -m 0700 -o 10001 -g 10001 "/path/on/nas/garage-data"
    ```
 
-3. In **Services > Compose > Files**, choose **Add > Add** and name it `garage`. Paste the contents of [compose.yaml](../compose.yaml) into **File**. In **Environment**, enter the same full path you used above and your time zone. The app uses this time zone for dates and its 3 a.m. safe copy.
+3. In **Services > Compose > Files**, open the **Add** menu. Choose **Add** on version 8 or **Create** on version 7 and name it `garage`. Paste the contents of [compose.yaml](../compose.yaml) into **File**. In **Environment**, enter the same full path you used above and your time zone. The app uses this time zone for dates and its 3 a.m. safe copy.
 
    ```dotenv
    GARAGE_DATA_DIR="/path/on/nas/garage-data"
@@ -21,21 +21,22 @@ The OpenMediaVault screens below come from the OMV-Extras documentation for Open
    ```
 
 4. Save, select `garage`, choose **Check**, then **Up**. Docker downloads and starts the app.
-5. From a computer on your home network, open `http://NAS-ADDRESS:8080`, replacing `NAS-ADDRESS` with the NAS's local IP address. The setup page asks for a password and the name to use on printouts. Choose a password of at least eight characters.
+5. From a computer on your home network, open `http://NAS-ADDRESS:8080`, replacing `NAS-ADDRESS` with the NAS's local IPv4 address. The setup page asks for a password and the name to use on printouts. Choose a password of at least eight characters.
 
 The image becomes available after the maintainer publishes the first version and makes the GitHub Container Registry package public. [GitHub Container Registry documentation](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry).
 
 ## Reach the app over Tailscale
 
-Connect the NAS and the computer to the same Tailscale network. Find the NAS in the Tailscale device list and copy its `100.x.y.z` address. On the computer, open `http://100.x.y.z:8080` with that address. Keep the app on your home network and Tailscale. Leave router port forwarding off for port 8080. [Tailscale IP addresses](https://tailscale.com/docs/concepts/tailscale-ip-addresses).
+Connect the NAS and the computer to the same Tailscale network. Find the NAS in the Tailscale device list and copy its `100.x.y.z` address. On the computer, open `http://100.x.y.z:8080` with that address. Keep the NAS behind your router's firewall and leave port forwarding off for port 8080. [Tailscale IP addresses](https://tailscale.com/docs/concepts/tailscale-ip-addresses).
 
 ## Update
 
 In **Services > Compose > Files**, select `garage`, choose **Pull**, then **Up**. **Up** replaces the running container with one made from the new image. Open **Settings** in the app to see the version. If the new version needs to upgrade your records, the app makes a safe copy first.
 
-For the terminal steps below, use an administrator shell on the NAS. Run the Compose commands from the `garage` subfolder of the **Compose Files** folder. OpenMediaVault stores `garage.yml` and `garage.env` there. The terminal equivalent of **Pull** and **Up** is:
+For the terminal steps below, sign in as `root` on the NAS as you did during installation. In **Storage > Shared Folders**, copy the **Absolute Path** of the folder you chose for **Compose Files**. Replace `/path/to/compose-files` in the first command with that path. The `garage` subfolder holds `garage.yml` and `garage.env`. The next two commands do the same work as **Pull** and **Up**.
 
 ```sh
+cd "/path/to/compose-files/garage"
 docker compose --env-file garage.env -f garage.yml pull
 docker compose --env-file garage.env -f garage.yml up -d
 ```
@@ -60,19 +61,43 @@ A safe copy brings the records back to the time the copy was made. It also bring
 3. Replace the example filename with the safe copy you want. Paste this block as one command. It saves the current database and its companion files in a new `before-restore.*` folder before replacing the database.
 
    ```sh
-   copy="20261209T080000.000000000Z-000001.db"
-   saved=$(mktemp -d before-restore.XXXXXX) &&
-     install -m 0600 -o 10001 -g 10001 "backups/$copy" "$saved/restored.db" &&
+   (
+     set -e
+     copy="20261209T080000.000000000Z-000001.db"
+     saved=$(mktemp -d before-restore.XXXXXX)
+     install -m 0600 -o 10001 -g 10001 "backups/$copy" "$saved/restored.db"
      for file in garage.db garage.db-wal garage.db-shm; do
        if [ -f "$file" ]; then
-         cp -p -- "$file" "$saved/" || exit 1
+         cp -p -- "$file" "$saved/"
        fi
-     done &&
-     rm -f -- garage.db-wal garage.db-shm &&
+     done
+     printf 'Saved the old database in %s\n' "$saved"
+     rm -f -- garage.db-wal garage.db-shm
      mv -- "$saved/restored.db" garage.db
+     printf 'Restore complete.\n'
+   )
    ```
 
-   If the command reports an error, keep the app stopped until you have checked that `garage.db` is in place. Leave `parts-receipts` in place when restoring a safe copy on the same NAS. If the data disk failed, restore the safe copy and its matching `parts-receipts` folder from your NAS backup or the download zip. The zip names its database copy `garage.db`. The app's user, number 10001, needs to own the restored files.
+   Wait for **Restore complete.** If the command stops early, keep the app stopped. If it printed **Saved the old database**, you can put the old database back. Replace the example folder name with the one it printed and run this block from the same data folder.
+
+   ```sh
+   (
+     set -e
+     saved="before-restore.XXXXXX"
+     test -s "$saved/garage.db"
+     cp -p -- "$saved/garage.db" garage.db
+     for file in garage.db-wal garage.db-shm; do
+       if [ -f "$saved/$file" ]; then
+         cp -p -- "$saved/$file" "$file"
+       else
+         rm -f -- "$file"
+       fi
+     done
+     printf 'Rollback complete.\n'
+   )
+   ```
+
+   A safe copy restores the records. It cannot bring back a parts receipt file that was deleted. To recover missing files, use the matching `parts-receipts` folder from your NAS backup or the download zip. The zip names its database copy `garage.db`. The app's user, number 10001, needs to own the restored files.
 
 4. Return to the Compose folder and run the **Up** command from the update section. Open the app and check that your records are back.
 

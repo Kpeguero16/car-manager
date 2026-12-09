@@ -4,7 +4,7 @@
 
 A small, self-hosted app for one mechanic who works on customers' cars. He logs each job, sees what he spent against what he charged, and prints a car's service history.
 
-The app runs on the mechanic's OpenMediaVault NAS. See the [install guide](docs/install.md) for setup, updates and backups. The [clickable prototype](https://khalilpeguero.me/car-manager/) shows the original design.
+The app is packaged for an OpenMediaVault NAS. See the [install guide](docs/install.md) for setup, updates and backups. The [clickable prototype](https://khalilpeguero.me/car-manager/) shows the original design.
 
 ![The job form above a car's service history](docs/screenshots/cars-and-jobs.png)
 

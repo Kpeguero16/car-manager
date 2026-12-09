@@ -4,7 +4,8 @@ services:
     platform: linux/amd64
     restart: unless-stopped
     ports:
-      - "8080:8080"
+      # The guide uses the NAS's private LAN and Tailscale IPv4 addresses.
+      - "0.0.0.0:8080:8080"
     environment:
       TZ: ${TZ:-UTC}
     volumes:
