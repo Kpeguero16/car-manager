@@ -24,13 +24,13 @@ func (b *Backups) WriteZIP(ctx context.Context, dst io.Writer, r *records.Record
 	if err := addFile(z, b.databaseName, snapshot); err != nil {
 		return err
 	}
-	root, err := os.OpenRoot(filepath.Dir(b.receiptsPath))
+	root, err := os.OpenRoot(filepath.Dir(b.partsReceiptsPath))
 	if err != nil {
 		return err
 	}
 	defer root.Close()
 	files := root.FS()
-	if err := fs.WalkDir(files, filepath.Base(b.receiptsPath), func(name string, entry fs.DirEntry, err error) error {
+	if err := fs.WalkDir(files, filepath.Base(b.partsReceiptsPath), func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}

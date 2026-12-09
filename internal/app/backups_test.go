@@ -45,6 +45,11 @@ func showCopiedVehicle(t *testing.T, copyPath, vehiclePath string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	showRestoredVehicle(t, data, vehiclePath)
+}
+
+func showRestoredVehicle(t *testing.T, data []byte, vehiclePath string) {
+	t.Helper()
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, app.DatabaseFile), data, 0o600); err != nil {
 		t.Fatal(err)
@@ -155,11 +160,7 @@ func TestDownloadBackupIncludesFreshRecordsAndTheWholePartsReceiptsFolder(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(t.TempDir(), app.DatabaseFile)
-	if err := os.WriteFile(path, snapshot, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	showCopiedVehicle(t, path, vehicle.Path)
+	showRestoredVehicle(t, snapshot, vehicle.Path)
 }
 
 // The version 6 fixture was created by 2215b07 by setting up the app and
@@ -230,5 +231,36 @@ func TestFailedUpgradeStopsStartupAndNamesTheSafeCopy(t *testing.T) {
 	}
 	if got := copySchemaVersion(t, copies[0]); got != 6 {
 		t.Errorf("the safe copy is version %d, want the original version 6", got)
+	}
+}
+
+func TestStartupAtThreeMakesTheNightlyCopy(t *testing.T) {
+	zone := time.FixedZone("EST", -5*60*60)
+	c := clock.NewManual(time.Date(2026, 11, 21, 2, 59, 0, 0, zone))
+	a := apptest.StartIn(t, t.TempDir(), c)
+	b := a.Browser()
+	b.SetUp(password, "Main Street Garage")
+	a.Stop()
+
+	c.Advance(time.Minute)
+	a = apptest.StartIn(t, a.DataDir, c)
+	b = a.Browser()
+	b.SignIn(password)
+	b.Get("/settings").Shows(t, "Nov 21, 2026 at 3:00 AM EST")
+}
+
+func TestDownloadAfterClockMovesBackKeepsTheFreshCopy(t *testing.T) {
+	a, b := setUp(t)
+	for range 29 {
+		b.Post("/settings/backup", nil)
+	}
+	a.Clock.Advance(-time.Hour)
+	p := b.Post("/settings/backup/download", nil)
+	if p.Status != 200 || p.Header.Get("Content-Type") != "application/zip" {
+		t.Fatalf("Download backup after setting the clock back returned %d with headers %v", p.Status, p.Header)
+	}
+	b.Get("/settings").Shows(t, "Nov 21, 2026 at 8:00 AM UTC")
+	if got := len(safeCopies(t, a.DataDir)); got != 30 {
+		t.Errorf("kept %d safe copies, want 30", got)
 	}
 }

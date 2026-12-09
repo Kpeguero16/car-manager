@@ -152,7 +152,7 @@ func (r *Records) upgrade(existing bool, beforeUpgrade func(*Records) (string, e
 		var err error
 		safeCopy, err = beforeUpgrade(r)
 		if err != nil {
-			return fmt.Errorf("make a safe copy before upgrading: %w", err)
+			return err
 		}
 	}
 	for v := version + 1; v <= len(upgrades); v++ {

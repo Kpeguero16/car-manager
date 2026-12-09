@@ -2,11 +2,13 @@
 package backups
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -22,15 +24,15 @@ const (
 )
 
 type Backups struct {
-	mu           sync.Mutex
-	dir          string
-	clock        clock.Clock
-	databaseName string
-	receiptsPath string
+	mu                sync.Mutex
+	dir               string
+	clock             clock.Clock
+	databaseName      string
+	partsReceiptsPath string
 }
 
-func New(dataDir, databaseName, receiptsFolder string, c clock.Clock) *Backups {
-	return &Backups{dir: filepath.Join(dataDir, Folder), clock: c, databaseName: databaseName, receiptsPath: filepath.Join(dataDir, receiptsFolder)}
+func New(dataDir, databaseName, partsReceiptsFolder string, c clock.Clock) *Backups {
+	return &Backups{dir: filepath.Join(dataDir, Folder), clock: c, databaseName: databaseName, partsReceiptsPath: filepath.Join(dataDir, partsReceiptsFolder)}
 }
 
 // Last returns the time of the newest safe copy in the app's time zone.
@@ -41,11 +43,16 @@ func (b *Backups) Last() (time.Time, error) {
 	if err != nil || len(copies) == 0 {
 		return time.Time{}, err
 	}
-	t, _ := copyTime(copies[len(copies)-1])
-	return t.In(b.clock.Now().Location()), nil
+	return copies[len(copies)-1].at.In(b.clock.Now().Location()), nil
 }
 
-func (b *Backups) copies() ([]string, error) {
+type safeCopy struct {
+	name     string
+	at       time.Time
+	sequence uint64
+}
+
+func (b *Backups) copies() ([]safeCopy, error) {
 	entries, err := os.ReadDir(b.dir)
 	if os.IsNotExist(err) {
 		return nil, nil
@@ -53,22 +60,29 @@ func (b *Backups) copies() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	var names []string
+	var copies []safeCopy
 	for _, entry := range entries {
-		if _, ok := copyTime(entry.Name()); ok && entry.Type().IsRegular() {
-			names = append(names, entry.Name())
+		if copy, ok := parseName(entry.Name()); ok && entry.Type().IsRegular() {
+			copies = append(copies, copy)
 		}
 	}
-	return names, nil
+	slices.SortFunc(copies, func(a, b safeCopy) int {
+		return cmp.Compare(a.sequence, b.sequence)
+	})
+	return copies, nil
 }
 
-func copyTime(name string) (time.Time, bool) {
+func parseName(name string) (safeCopy, bool) {
 	at, suffix, ok := strings.Cut(name, "-")
-	if !ok || !strings.HasSuffix(suffix, ".db") {
-		return time.Time{}, false
+	if !ok || len(at) != len(stamp) || !strings.HasSuffix(suffix, ".db") {
+		return safeCopy{}, false
+	}
+	sequence, err := strconv.ParseUint(strings.TrimSuffix(suffix, ".db"), 10, 64)
+	if err != nil || sequence == 0 {
+		return safeCopy{}, false
 	}
 	t, err := time.Parse(stamp, at)
-	return t, err == nil
+	return safeCopy{name: name, at: t, sequence: sequence}, err == nil
 }
 
 // Make publishes a complete SQLite safe copy before removing old copies.
@@ -79,6 +93,9 @@ func (b *Backups) Make(ctx context.Context, r *records.Records) (string, error) 
 }
 
 func (b *Backups) makeCopy(ctx context.Context, r *records.Records) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	if err := os.MkdirAll(b.dir, 0o750); err != nil {
 		return "", err
 	}
@@ -86,15 +103,12 @@ func (b *Backups) makeCopy(ctx context.Context, r *records.Records) (string, err
 	if err != nil {
 		return "", err
 	}
-	now := b.clock.Now().UTC().Format(stamp)
-	// The suffix orders copies made at the same clock time.
-	var sequence int
-	for _, name := range copies {
-		if strings.HasPrefix(name, now+"-") {
-			fmt.Sscanf(name[len(now)+1:], "%d.db", &sequence)
-		}
+	// Use creation order for retention even if the clock is set back.
+	var sequence uint64 = 1
+	if len(copies) > 0 {
+		sequence = copies[len(copies)-1].sequence + 1
 	}
-	name := fmt.Sprintf("%s-%06d.db", now, sequence+1)
+	name := fmt.Sprintf("%s-%06d.db", b.clock.Now().UTC().Format(stamp), sequence)
 	path := filepath.Join(b.dir, name)
 
 	f, err := os.CreateTemp(b.dir, ".copy-*")
@@ -112,10 +126,8 @@ func (b *Backups) makeCopy(ctx context.Context, r *records.Records) (string, err
 		return "", err
 	}
 
-	copies = append(copies, name)
-	slices.Sort(copies)
-	for len(copies) > keep {
-		if err := os.Remove(filepath.Join(b.dir, copies[0])); err != nil {
+	for len(copies) >= keep {
+		if err := os.Remove(filepath.Join(b.dir, copies[0].name)); err != nil {
 			return path, err
 		}
 		copies = copies[1:]

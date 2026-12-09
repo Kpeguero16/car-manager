@@ -280,9 +280,9 @@ func (s *Server) jobRoutes() {
 	for _, path := range []string{"/vehicles/{id}/jobs/{number}", "/jobs/{number}"} {
 		s.mux.Handle("GET "+path+"/customer-receipt", s.signedIn(http.HandlerFunc(s.customerReceiptPage)))
 		s.mux.Handle("GET "+path+"/edit", s.signedIn(http.HandlerFunc(s.editJobPage)))
-		s.mux.Handle("POST "+path, s.signedIn(http.HandlerFunc(s.editJob)))
+		s.mux.Handle("POST "+path, s.signedIn(s.changesPartsReceipts(s.editJob)))
 		s.mux.Handle("GET "+path+"/delete", s.signedIn(http.HandlerFunc(s.deleteJobPage)))
-		s.mux.Handle("POST "+path+"/delete", s.signedIn(http.HandlerFunc(s.deleteJob)))
+		s.mux.Handle("POST "+path+"/delete", s.signedIn(s.changesPartsReceipts(s.deleteJob)))
 		s.partsReceiptRoutes(path)
 	}
 	s.mux.Handle("GET "+partsReceiptFile, s.signedIn(http.HandlerFunc(s.servePartsReceipt)))

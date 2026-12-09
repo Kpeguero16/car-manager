@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"reflect"
 	"strings"
+	"sync"
 	"time"
 
 	"garage/internal/backups"
@@ -48,13 +49,14 @@ var Tabs = []Tab{
 
 // Server serves the pages.
 type Server struct {
-	signin            *signin.SignIn
-	records           *records.Records
-	partsReceiptFiles *partsreceipts.Folder
-	clock             clock.Clock
-	backups           *backups.Backups
-	pages             map[string]*template.Template
-	mux               *http.ServeMux
+	signin              *signin.SignIn
+	records             *records.Records
+	partsReceiptFiles   *partsreceipts.Folder
+	partsReceiptChanges sync.RWMutex
+	clock               clock.Clock
+	backups             *backups.Backups
+	pages               map[string]*template.Template
+	mux                 *http.ServeMux
 
 	// Version is the app's version, shown on the Settings tab.
 	Version string
@@ -348,4 +350,14 @@ func (s *Server) withDueCount(ctx context.Context, data any) (any, error) {
 func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	slog.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
 	http.Error(w, "Something went wrong. The app's log has the details.", http.StatusInternalServerError)
+}
+
+// changesPartsReceipts lets job and parts receipt edits run concurrently,
+// but keeps them out while a download copies the database and files.
+func (s *Server) changesPartsReceipts(handler http.HandlerFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.partsReceiptChanges.RLock()
+		defer s.partsReceiptChanges.RUnlock()
+		handler.ServeHTTP(w, r)
+	})
 }
