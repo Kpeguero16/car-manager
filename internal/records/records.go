@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -97,11 +98,17 @@ type Records struct {
 }
 
 // Open opens the database file at path, creating it if needed, and upgrades
-// it to the current version.
-func Open(path string) (*Records, error) {
+// it to the current version. Before upgrading an existing database it
+// calls beforeUpgrade, which returns the path to the safe copy.
+func Open(path string, beforeUpgrade func(*Records) (string, error)) (*Records, error) {
 	if strings.ContainsAny(path, "?#") {
 		return nil, fmt.Errorf("records: the database path %q must not contain ? or #", path)
 	}
+	info, err := os.Stat(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("records: check %s before opening: %w", path, err)
+	}
+	existing := info != nil && info.Size() > 0
 	dsn := path + "?_busy_timeout=5000&_foreign_keys=on&_journal_mode=WAL&_synchronous=NORMAL"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
@@ -112,7 +119,7 @@ func Open(path string) (*Records, error) {
 		db.Close()
 		return nil, err
 	}
-	if err := r.upgrade(); err != nil {
+	if err := r.upgrade(existing, beforeUpgrade); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -133,7 +140,7 @@ func (r *Records) check() error {
 
 // upgrade runs every upgrade step the database has not had yet, each in its
 // own transaction.
-func (r *Records) upgrade() error {
+func (r *Records) upgrade(existing bool, beforeUpgrade func(*Records) (string, error)) error {
 	var version int
 	if err := r.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		return fmt.Errorf("records: read the database version: %w", err)
@@ -141,8 +148,19 @@ func (r *Records) upgrade() error {
 	if version > len(upgrades) {
 		return fmt.Errorf("records: the database is version %d, and this app knows versions up to %d; it was written by a newer app", version, len(upgrades))
 	}
+	var safeCopy string
+	if existing && version < len(upgrades) {
+		var err error
+		safeCopy, err = beforeUpgrade(r)
+		if err != nil {
+			return err
+		}
+	}
 	for v := version + 1; v <= len(upgrades); v++ {
 		if err := r.upgradeTo(v); err != nil {
+			if safeCopy != "" {
+				return fmt.Errorf("records: upgrade to version %d failed; pre-upgrade safe copy at %s: %w", v, safeCopy, err)
+			}
 			return fmt.Errorf("records: upgrade to version %d: %w", v, err)
 		}
 	}

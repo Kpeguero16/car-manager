@@ -139,10 +139,10 @@ func (p allJobsPage) PartsReceiptsCell(j records.VehicleJob) partsReceiptsCell {
 func (s *Server) partsReceiptRoutes(path string) {
 	path += partsReceiptsSuffix
 	s.mux.Handle("GET "+path, s.signedIn(http.HandlerFunc(s.partsReceiptsPage)))
-	s.mux.Handle("POST "+path, s.signedIn(http.HandlerFunc(s.addPartsReceipts)))
+	s.mux.Handle("POST "+path, s.signedIn(s.changesPartsReceipts(s.addPartsReceipts)))
 	s.mux.Handle("GET "+path+"/{partsReceipt}", s.signedIn(http.HandlerFunc(s.partsReceiptPage)))
 	s.mux.Handle("GET "+path+"/{partsReceipt}/remove", s.signedIn(http.HandlerFunc(s.removePartsReceiptPage)))
-	s.mux.Handle("POST "+path+"/{partsReceipt}/remove", s.signedIn(http.HandlerFunc(s.removePartsReceipt)))
+	s.mux.Handle("POST "+path+"/{partsReceipt}/remove", s.signedIn(s.changesPartsReceipts(s.removePartsReceipt)))
 }
 
 // parseUpload reads a form that may carry parts receipts. It answers with

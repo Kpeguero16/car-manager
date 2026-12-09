@@ -21,6 +21,15 @@
     <button class="btn pri" type="submit">Change password</button>
   </form>
 
+  <section class="panel">
+    <h2>Backups</h2>
+    {{with .LastBackup}}<p>Last safe copy: {{.}}</p>{{else}}<p>No safe copies yet.</p>{{end}}
+    <form method="post" action="/settings/backup">
+      <button class="btn pri" type="submit">Back up now</button>
+      <button class="btn" type="submit" formaction="/settings/backup/download">Download backup</button>
+    </form>
+  </section>
+
   <p class="dim">Version {{.Version}}</p>
 </div>
 </main>
