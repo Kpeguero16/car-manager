@@ -67,7 +67,7 @@ func New(cfg Config) (*App, error) {
 
 func openRecords(ctx context.Context, dataDir string, copies *backups.Backups) (*records.Records, error) {
 	return records.Open(filepath.Join(dataDir, DatabaseFile), func(r *records.Records) (string, error) {
-		path, err := copies.Make(ctx, r)
+		path, err := copies.MakeBeforeUpgrade(ctx, r)
 		if err != nil {
 			return "", fmt.Errorf("make a safe copy before upgrading: %w", err)
 		}

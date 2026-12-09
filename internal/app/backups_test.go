@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -164,19 +165,49 @@ func TestDownloadBackupIncludesFreshRecordsAndTheWholePartsReceiptsFolder(t *tes
 }
 
 // The version 6 fixture was created by 2215b07 by setting up the app and
-// adding the Accord through HTTP. The conflict fixture has one extra table
-// named parts_receipts, so the next upgrade cannot create that table.
+// adding the Accord through HTTP. The version 6 conflict fixture has one
+// extra table named parts_receipts, so the next upgrade cannot create that
+// table. The version 5 conflict fixture is the version 6 one with the
+// reminder column dropped and user_version set to 5 in the sqlite3 shell, so
+// its upgrade adds that column and then fails on the next step.
 func installOldDatabase(t *testing.T, fixture string) string {
 	t.Helper()
 	dir := t.TempDir()
+	putDatabase(t, dir, fixture)
+	return dir
+}
+
+// putDatabase replaces the database in dir with a fixture, as the restore
+// steps in the guide do.
+func putDatabase(t *testing.T, dir, fixture string) {
+	t.Helper()
 	data, err := os.ReadFile(filepath.Join("testdata", "backups", fixture))
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, companion := range []string{"-wal", "-shm"} {
+		if err := os.RemoveAll(filepath.Join(dir, app.DatabaseFile+companion)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := os.WriteFile(filepath.Join(dir, app.DatabaseFile), data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return dir
+}
+
+// failedStart starts the app on dir, expects the upgrade to fail, and
+// returns the error it stopped with.
+func failedStart(t *testing.T, dir string, c *clock.Manual) error {
+	t.Helper()
+	a, err := app.New(app.Config{DataDir: dir, Clock: c})
+	if a != nil {
+		a.Close()
+		t.Fatal("startup returned an app after a failed upgrade")
+	}
+	if err == nil {
+		t.Fatal("startup did not report the failed upgrade")
+	}
+	return err
 }
 
 func copySchemaVersion(t *testing.T, path string) uint32 {
@@ -217,14 +248,7 @@ func TestStartupBacksUpAnEarlierDatabaseBeforeUpgrading(t *testing.T) {
 
 func TestFailedUpgradeStopsStartupAndNamesTheSafeCopy(t *testing.T) {
 	dir := installOldDatabase(t, "version-6-conflict.db")
-	a, err := app.New(app.Config{DataDir: dir, Clock: clock.NewManual(apptest.Start)})
-	if a != nil {
-		a.Close()
-		t.Fatal("startup returned an app after a failed upgrade")
-	}
-	if err == nil {
-		t.Fatal("startup did not report the failed upgrade")
-	}
+	err := failedStart(t, dir, clock.NewManual(apptest.Start))
 	copies := safeCopies(t, dir)
 	if len(copies) != 1 || !strings.Contains(err.Error(), copies[0]) {
 		t.Fatalf("startup error %q did not name the safe copy %v", err, copies)
@@ -232,6 +256,51 @@ func TestFailedUpgradeStopsStartupAndNamesTheSafeCopy(t *testing.T) {
 	if got := copySchemaVersion(t, copies[0]); got != 6 {
 		t.Errorf("the safe copy is version %d, want the original version 6", got)
 	}
+}
+
+// After a failed upgrade, Docker restarts the app and each start tries the
+// upgrade again. A new safe copy on each try would push the older copies out.
+// The version 5 fixture's upgrade fails after one step succeeds, so a
+// half-done upgrade would also show here as a changed database.
+func TestRestartsAfterAFailedUpgradeMakeNoNewSafeCopies(t *testing.T) {
+	dir := installOldDatabase(t, "version-5-conflict.db")
+	c := clock.NewManual(apptest.Start)
+	failedStart(t, dir, c)
+	copies := safeCopies(t, dir)
+	for range 2 {
+		c.Advance(time.Minute)
+		if err := failedStart(t, dir, c); !strings.Contains(err.Error(), copies[0]) {
+			t.Errorf("a restart's error %q did not name the safe copy %s", err, copies[0])
+		}
+	}
+	if got := safeCopies(t, dir); !slices.Equal(got, copies) {
+		t.Errorf("restarts after a failed upgrade left safe copies %v, want %v", got, copies)
+	}
+	if got := copySchemaVersion(t, copies[0]); got != 5 {
+		t.Errorf("the safe copy is version %d, want the original version 5", got)
+	}
+	if got := copySchemaVersion(t, filepath.Join(dir, app.DatabaseFile)); got != 5 {
+		t.Errorf("the failed upgrade left the database on version %d, want 5", got)
+	}
+}
+
+// A database that differs from the newest safe copy gets a copy of its own
+// before the upgrade.
+func TestStartupCopiesADatabaseThatDiffersFromTheNewestCopy(t *testing.T) {
+	dir := installOldDatabase(t, "version-6-conflict.db")
+	c := clock.NewManual(apptest.Start)
+	failedStart(t, dir, c)
+	putDatabase(t, dir, "version-6.db")
+	c.Advance(time.Minute)
+	apptest.StartIn(t, dir, c)
+	copies := safeCopies(t, dir)
+	if len(copies) != 2 {
+		t.Fatalf("startup left %d safe copies, want the older one and a new one", len(copies))
+	}
+	if got := copySchemaVersion(t, copies[1]); got != 6 {
+		t.Errorf("the new safe copy is version %d, want the original version 6", got)
+	}
+	showCopiedVehicle(t, copies[1], "/vehicles/1")
 }
 
 func TestStartupAtThreeMakesTheNightlyCopy(t *testing.T) {
