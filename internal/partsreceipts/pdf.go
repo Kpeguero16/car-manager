@@ -40,7 +40,9 @@ func (f StoredFile) Names() []string {
 }
 
 func (f *Folder) addPDF(ctx context.Context, name, in string) (StoredFile, error) {
-	staging, err := os.MkdirTemp(f.dir, ".pdf-*")
+	// Keep conversion scratch files beside the receipts folder, so copying
+	// the folder only picks up completed files.
+	staging, err := os.MkdirTemp(filepath.Dir(f.dir), ".parts-receipt-pdf-*")
 	if err != nil {
 		return StoredFile{}, fmt.Errorf("partsreceipts: stage PDF conversion: %w", err)
 	}

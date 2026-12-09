@@ -23,11 +23,18 @@
       {{- end}}
     </span>
     {{- if .Mine}}
-    <label><input type="checkbox" name="parts-receipts" value="on"{{if .IncludePartsReceipts}} checked{{end}}> Include parts receipts</label>
-    <input type="hidden" name="parts-receipts" value="off">
+    <input type="hidden" name="parts-receipts" value="{{if .IncludePartsReceipts}}on{{else}}off{{end}}">
+    <button class="btn{{if .IncludePartsReceipts}} on{{end}}" type="submit" form="parts-receipts-option" role="switch"
+      aria-checked="{{.IncludePartsReceipts}}" name="parts-receipts" value="{{if .IncludePartsReceipts}}off{{else}}on{{end}}">Include parts receipts</button>
     {{- end}}
     {{template "printbutton"}}
   </form>
+  {{- if .Mine}}
+  <form id="parts-receipts-option" method="get" action="/export">
+    <input type="hidden" name="vehicle" value="{{.Vehicle.ID}}">
+    <input type="hidden" name="printout" value="{{.Printout}}">
+  </form>
+  {{- end}}
   {{- template "vehiclesheet" .}}
   {{- else}}
   <p class="empty dim">No vehicles yet. Add one with <a href="/vehicles/new">+ New vehicle</a> on the Vehicles &amp; jobs tab.</p>
@@ -65,14 +72,14 @@
       <h3>Parts receipts</h3>
       {{- range .}}
       <h4>{{.Job.Date.Format "Jan 2, 2006"}} · {{.Job.Work}} · Spent {{.Job.Spent}}</h4>
-      {{- range $receipt := .Receipts}}
+      {{- range $partsReceipt := .PartsReceipts}}
       <figure>
         <figcaption>{{.Name}}</figcaption>
         {{- range .Pictures}}
-        <img src="{{.}}" alt="{{$receipt.Name}}">
+        <img src="{{.}}" alt="{{$partsReceipt.Name}}">
         {{- end}}
-        {{- if .Omitted}}
-        <p>{{if eq .Omitted 1}}1 page was left out.{{else}}{{.Omitted}} pages were left out.{{end}}</p>
+        {{- if .OmittedPages}}
+        <p>{{if eq .OmittedPages 1}}1 page was left out.{{else}}{{.OmittedPages}} pages were left out.{{end}}</p>
         {{- end}}
       </figure>
       {{- end}}

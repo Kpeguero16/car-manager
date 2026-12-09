@@ -81,7 +81,7 @@ type vehicleSheet struct {
 	// latest odometer.
 	Jobs                 records.JobList
 	IncludePartsReceipts bool
-	PartsReceipts        []partsReceiptsOnSheet
+	PartsReceipts        []jobPartsReceiptsOnSheet
 }
 
 // Mine is true when the sheet is My records, which only the mechanic sees.
@@ -105,30 +105,30 @@ func (v vehicleSheet) Span() string {
 	return count + ", " + first + " to " + last + "."
 }
 
-// partsReceiptsOnSheet holds the pictures that print under one job.
-type partsReceiptsOnSheet struct {
-	Job      records.Job
-	Receipts []partsReceiptOnSheet
+// jobPartsReceiptsOnSheet holds the parts receipts that print under one job.
+type jobPartsReceiptsOnSheet struct {
+	Job           records.Job
+	PartsReceipts []partsReceiptOnSheet
 }
 
 type partsReceiptOnSheet struct {
-	Name     string
-	Pictures []string
-	Omitted  int
+	Name         string
+	Pictures     []string
+	OmittedPages int
 }
 
 func partsReceiptPictures(p records.PartsReceipt) partsReceiptOnSheet {
-	receipt := partsReceiptOnSheet{Name: p.UploadedName}
+	onSheet := partsReceiptOnSheet{Name: p.UploadedName}
 	address := partsReceiptURL(p.ID)
 	if p.PDFPages == 0 {
-		receipt.Pictures = []string{address}
-		return receipt
+		onSheet.Pictures = []string{address}
+		return onSheet
 	}
 	for page := 1; page <= p.PictureCount(); page++ {
-		receipt.Pictures = append(receipt.Pictures, address+"?page="+strconv.Itoa(page))
+		onSheet.Pictures = append(onSheet.Pictures, address+"?page="+strconv.Itoa(page))
 	}
-	receipt.Omitted = p.PDFPages - p.PictureCount()
-	return receipt
+	onSheet.OmittedPages = p.PDFPages - p.PictureCount()
+	return onSheet
 }
 
 // vehicleSheet loads printout p of v's jobs. It answers with an error page
@@ -150,18 +150,18 @@ func (s *Server) vehicleSheet(w http.ResponseWriter, r *http.Request, v records.
 		return sheet, true
 	}
 
-	receipts, err := s.records.VehiclePartsReceipts(r.Context(), v.ID)
+	partsReceipts, err := s.records.VehiclePartsReceipts(r.Context(), v.ID)
 	if err != nil {
 		s.fail(w, r, err)
 		return nil, false
 	}
 	for _, job := range jobs.Jobs {
-		if len(receipts[job.Number]) == 0 {
+		if len(partsReceipts[job.Number]) == 0 {
 			continue
 		}
-		onSheet := partsReceiptsOnSheet{Job: job}
-		for _, p := range receipts[job.Number] {
-			onSheet.Receipts = append(onSheet.Receipts, partsReceiptPictures(p))
+		onSheet := jobPartsReceiptsOnSheet{Job: job}
+		for _, p := range partsReceipts[job.Number] {
+			onSheet.PartsReceipts = append(onSheet.PartsReceipts, partsReceiptPictures(p))
 		}
 		sheet.PartsReceipts = append(sheet.PartsReceipts, onSheet)
 	}

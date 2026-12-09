@@ -30,7 +30,7 @@ func needsPoppler(t *testing.T) {
 func TestAPDFPartsReceiptKeepsTheOriginalAndItsPagePictures(t *testing.T) {
 	needsPoppler(t)
 	b, vehicle := vehicleWithJobs(t)
-	pdf := sample(t, "receipt-3-pages.pdf", "Parts store.dat")
+	pdf := sample(t, "parts-receipt-3-pages.pdf", "Parts store.dat")
 	broken := apptest.File{Name: "broken.pdf", Content: []byte("%PDF-1.4\nnot a PDF document")}
 	j := job{date: "2026-11-18", spent: "41.37", services: []string{"Oil change"}}
 	p := b.PostFiles(vehicle+"/jobs", j.form(), "parts_receipt", pdf, broken)
@@ -76,8 +76,8 @@ func TestMyRecordsIncludesPartsReceiptsAndLeavesOutPDFPagesAfterTwenty(t *testin
 	b.PostFiles(vehicle+"/jobs/1002/parts-receipts", nil, "parts_receipt", sample(t, "receipt.png", "Wipers.png"))
 	j := job{date: "2026-11-18", spent: "41.37", services: []string{"Oil change"}}
 	b.PostFiles(vehicle+"/jobs", j.form(), "parts_receipt",
-		sample(t, "receipt-23-pages.pdf", "Parts store.pdf"),
-		sample(t, "receipt-3-pages.pdf", "Packing slip.pdf"))
+		sample(t, "parts-receipt-23-pages.pdf", "Parts store.pdf"),
+		sample(t, "parts-receipt-3-pages.pdf", "Packing slip.pdf"))
 	if files := stored(t, b.App()); len(files) != 26 {
 		t.Fatalf("the parts receipts folder has %d files, want 26", len(files))
 	}
@@ -86,7 +86,7 @@ func TestMyRecordsIncludesPartsReceiptsAndLeavesOutPDFPagesAfterTwenty(t *testin
 	myRecords := export + "&printout=my-records"
 	p := b.Get(myRecords)
 	p.Shows(t, "Include parts receipts", "3 pages were left out.")
-	if !strings.Contains(p.Body, `name="parts-receipts" value="on" checked`) {
+	if !strings.Contains(p.Body, `aria-checked="true" name="parts-receipts" value="off"`) {
 		t.Fatal("Include parts receipts is off by default")
 	}
 	_, section, ok := strings.Cut(p.Body, `class="sheet-parts-receipts"`)
@@ -125,7 +125,7 @@ func TestMyRecordsIncludesPartsReceiptsAndLeavesOutPDFPagesAfterTwenty(t *testin
 func TestAPDFPartsReceiptAccepts25MBAndRefusesOneByteMore(t *testing.T) {
 	needsPoppler(t)
 	b, vehicle := vehicleWithJobs(t)
-	pdf := sample(t, "receipt-3-pages.pdf", "At the limit.pdf")
+	pdf := sample(t, "parts-receipt-3-pages.pdf", "At the limit.pdf")
 	// Pad before startxref so the PDF's object offsets stay valid and the
 	// cross-reference pointer remains at the end.
 	tail := bytes.LastIndex(pdf.Content, []byte("startxref"))

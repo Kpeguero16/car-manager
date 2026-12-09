@@ -25,28 +25,36 @@
   // The browser can show these small before sending. It can't show HEIC.
   const shown = ["image/jpeg", "image/png"];
   let chosen = [];
+  let taking = Promise.resolve();
 
-  // problem says why the browser leaves the file out, or "" when it may go.
-  // Some computers give an HEIC photo no type, so its name counts then.
-  function problem(file) {
+  // A renamed PDF may have no useful type or extension. Its first five
+  // bytes identify it. Photos still use the type or extension as a hint.
+  async function kindOf(file) {
+    const header = await file.slice(0, 5).text().catch(() => "");
+    if (header === "%PDF-") return "application/pdf";
+    if (types.includes(file.type)) return file.type;
     const name = file.name.toLowerCase();
-    const known = types.includes(file.type) || (!file.type && endings.some((e) => name.endsWith(e)));
-    if (!known) return limits.unsupported;
-    if (file.size > maxSize) return limits.tooBig;
+    if (!file.type && endings.some((ending) => name.endsWith(ending))) {
+      return name.endsWith(".pdf") ? "application/pdf" : "image/heic";
+    }
     return "";
   }
 
-  function take(files) {
+  async function take(files) {
+    const kinds = await Promise.all(files.map(kindOf));
     const messages = [];
-    let total = chosen.reduce((sum, file) => sum + file.size, 0);
-    for (const file of files) {
-      let why = problem(file);
-      if (!why && total + file.size > maxChosen) why = limits.tooMuch;
+    let total = chosen.reduce((sum, {file}) => sum + file.size, 0);
+    for (const [i, file] of files.entries()) {
+      const kind = kinds[i];
+      let why = "";
+      if (!kind) why = limits.unsupported;
+      else if (file.size > maxSize) why = limits.tooBig;
+      else if (total + file.size > maxChosen) why = limits.tooMuch;
       if (why) {
         messages.push("Left out " + file.name + ": " + why + ".");
         continue;
       }
-      chosen.push(file);
+      chosen.push({file, kind});
       total += file.size;
     }
     left.textContent = messages.join(" ");
@@ -55,12 +63,17 @@
     if (sendAtOnce && chosen.length) form.submit();
   }
 
+  // Finish checking one selection before adding the next.
+  function queue(files) {
+    taking = taking.then(() => take(files));
+  }
+
   // keep puts the chosen files in the file field, which is what the form
   // sends, and lists them, each small with its name.
   let pictures = [];
   function keep() {
     const files = new DataTransfer();
-    for (const file of chosen) files.items.add(file);
+    for (const {file} of chosen) files.items.add(file);
     input.files = files.files;
     if (!list) return;
     for (const url of pictures) URL.revokeObjectURL(url);
@@ -70,10 +83,10 @@
       list.textContent = hint;
       return;
     }
-    chosen.forEach((file, i) => {
+    chosen.forEach(({file, kind}, i) => {
       const chip = document.createElement("span");
       chip.className = "fchip";
-      if (shown.includes(file.type)) {
+      if (shown.includes(kind)) {
         const picture = document.createElement("img");
         picture.alt = "";
         picture.src = URL.createObjectURL(file);
@@ -82,7 +95,7 @@
       } else {
         const badge = document.createElement("span");
         badge.className = "badge";
-        badge.textContent = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf") ? "PDF" : "HEIC";
+        badge.textContent = kind === "application/pdf" ? "PDF" : "HEIC";
         chip.append(badge);
       }
       const name = document.createElement("span");
@@ -103,7 +116,7 @@
 
   // The dialog gives only the files just picked, so they join the ones
   // chosen before.
-  input.addEventListener("change", () => take([...input.files]));
+  input.addEventListener("change", () => queue([...input.files]));
 
   // A file dropped anywhere on the page joins the form, rather than the
   // browser opening it in place of the app.
@@ -120,6 +133,6 @@
     if (!hasFiles(e)) return;
     e.preventDefault();
     form.classList.remove("drag");
-    take([...e.dataTransfer.files]);
+    queue([...e.dataTransfer.files]);
   });
 })();

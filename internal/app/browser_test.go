@@ -3,6 +3,7 @@ package app_test
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -371,7 +372,8 @@ func logJobsInChrome(t *testing.T, ctx context.Context, vehicleURL string) {
 	if err := os.WriteFile(notes, []byte("not a photo"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	do(chromedp.SetUploadFiles(chromedp.CSS(`#job-form input[name="parts_receipt"]`), []string{photo, notes}))
+	do(chromedp.SetUploadFiles(chromedp.CSS(`#job-form input[name="parts_receipt"]`), []string{photo, notes}),
+		chromedp.WaitVisible(chromedp.CSS(`#job-form [data-left]:not([hidden])`)))
 	waiting, err := chromedp.Run(ctx, chromedp.Evaluate[string](`[...document.querySelectorAll("#job-form .fchip .fname")].map((s) => s.textContent).join(", ")
 		+ " | " + document.querySelector("#job-form [data-left]").textContent`))
 	if err != nil {
@@ -389,7 +391,7 @@ func logJobsInChrome(t *testing.T, ctx context.Context, vehicleURL string) {
 		const files = new DataTransfer();
 		files.items.add(new File([png], "dropped.png", { type: "image/png" }));
 		document.querySelector("main").dispatchEvent(new DragEvent("drop", { dataTransfer: files, bubbles: true, cancelable: true }));
-	})()`))
+	})()`), chromedp.WaitVisible(chromedp.CSS(`#job-form .fchip:nth-child(2)`)))
 	waiting, err = chromedp.Run(ctx, chromedp.Evaluate[string](`[...document.querySelectorAll("#job-form .fchip .fname")].map((s) => s.textContent).join(", ")
 		+ " | " + document.querySelector('#job-form input[name="parts_receipt"]').files.length`))
 	if err != nil {
@@ -911,7 +913,8 @@ func TestMyRecordsPrintsPartsReceiptsOnANewPageUnlessTurnedOff(t *testing.T) {
 	ctx := newChrome(t)
 	b, vehicle := vehicleWithJobs(t)
 	j := job{date: "2026-11-18", spent: "41.37", services: []string{"Oil change"}}
-	b.PostFiles(vehicle+"/jobs", j.form(), "parts_receipt", sample(t, "receipt-3-pages.pdf", "Parts store.pdf"))
+	logJob(t, b, vehicle, j)
+	pdfFile := sample(t, "parts-receipt-3-pages.pdf", "Parts store.dat")
 	appURL := b.App().URL
 
 	do := func(steps ...chromedp.Action[chromedp.Void]) {
@@ -931,28 +934,37 @@ func TestMyRecordsPrintsPartsReceiptsOnANewPageUnlessTurnedOff(t *testing.T) {
 		return pdf
 	}
 
-	const checkbox = `input[type="checkbox"][name="parts-receipts"]`
+	const toggle = `button[role="switch"][name="parts-receipts"]`
 	do(chromedp.Navigate(appURL+"/signin"),
 		chromedp.SendKeys(chromedp.CSS(`input[name="password"]`), password),
 		chromedp.Click(chromedp.CSS(`button[type="submit"]`)),
 		chromedp.WaitVisible(chromedp.CSS(`nav.tabs`)),
+		chromedp.Navigate(appURL+vehicle+"/jobs/1001/parts-receipts"),
+		chromedp.WaitVisible(chromedp.CSS(`#parts-receipts`)))
+	do(chromedp.Evaluate[chromedp.Void](`(() => {
+		const pdf = Uint8Array.from(atob(`+strconv.Quote(base64.StdEncoding.EncodeToString(pdfFile.Content))+`), (c) => c.charCodeAt(0));
+		const files = new DataTransfer();
+		files.items.add(new File([pdf], "Parts store.dat", { type: "application/octet-stream" }));
+		document.querySelector("main").dispatchEvent(new DragEvent("drop", { dataTransfer: files, bubbles: true, cancelable: true }));
+	})()`),
+		chromedp.WaitVisible(chromedp.CSS(`#parts-receipts a[href="/parts-receipts/1"]`)),
 		chromedp.Navigate(appURL+"/export?vehicle="+idOf(vehicle)+"&printout=my-records"),
-		chromedp.WaitVisible(chromedp.CSS(checkbox+"[checked]")))
+		chromedp.WaitVisible(chromedp.CSS(toggle+`[aria-checked="true"]`)))
 	pdf := printSheet()
 	if first := pdfText(t, pdf, "-f", "1", "-l", "1"); !strings.Contains(first, "Oil change") || strings.Contains(first, "Parts receipts") {
 		t.Errorf("the first printed page reads %q", first)
 	}
-	if second := pdfText(t, pdf, "-f", "2", "-l", "2"); !strings.Contains(second, "Parts receipts") || !strings.Contains(second, "Parts store.pdf") {
+	if second := pdfText(t, pdf, "-f", "2", "-l", "2"); !strings.Contains(second, "Parts receipts") || !strings.Contains(second, "Parts store.dat") {
 		t.Errorf("the second printed page reads %q", second)
 	}
 
-	do(chromedp.Click(chromedp.CSS(checkbox)), chromedp.WaitVisible(chromedp.CSS(checkbox+":not([checked])")))
+	do(chromedp.Click(chromedp.CSS(toggle)), chromedp.WaitVisible(chromedp.CSS(toggle+`[aria-checked="false"]`)))
 	if got := pdfText(t, printSheet()); strings.Contains(got, "Parts receipts") || !strings.Contains(got, "Oil change") {
 		t.Errorf("My records with parts receipts turned off prints %q", got)
 	}
 
-	do(chromedp.Click(chromedp.CSS(checkbox)), chromedp.WaitVisible(chromedp.CSS(checkbox+"[checked]")))
-	if got := pdfText(t, printSheet()); !strings.Contains(got, "Parts store.pdf") {
+	do(chromedp.Click(chromedp.CSS(toggle)), chromedp.WaitVisible(chromedp.CSS(toggle+`[aria-checked="true"]`)))
+	if got := pdfText(t, printSheet()); !strings.Contains(got, "Parts store.dat") {
 		t.Errorf("turning parts receipts back on prints %q", got)
 	}
 }
