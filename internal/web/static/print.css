@@ -17,3 +17,7 @@ html, body { height: auto; display: block; background: #fff; color: #000; }
 .sheet, .sheet.rcpt { max-width: none; margin: 0; padding: 0; border: 0; border-radius: 0; box-shadow: none; }
 .sheet, .sheet * { color: #000 !important; }
 .sheet tr { break-inside: avoid; }
+
+.sheet-parts-receipts { break-before: page; margin-top: 0; }
+.sheet-parts-receipts h3, .sheet-parts-receipts h4, .sheet-parts-receipts figcaption { break-after: avoid; }
+.sheet-parts-receipts img { break-inside: avoid; max-height: 8in; object-fit: contain; }

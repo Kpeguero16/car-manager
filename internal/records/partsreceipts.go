@@ -5,17 +5,18 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+
+	"garage/internal/partsreceipts"
 )
 
-// PartsReceipt is a photo of what the mechanic paid for parts, attached to a
+// PartsReceipt is a photo or PDF of what the mechanic paid for parts, attached to a
 // job. The file is kept in the parts receipts folder under a name the app
 // gave it.
 type PartsReceipt struct {
 	ID int64
 	// Job is the number of the job it is attached to.
 	Job int64
-	// StoredName is the name the app stored the file under.
-	StoredName string
+	partsreceipts.StoredFile
 	// UploadedName is the file's name as he uploaded it.
 	UploadedName string
 }
@@ -25,12 +26,12 @@ var ErrNoPartsReceipt = errors.New("records: no such parts receipt")
 
 // partsReceiptColumns are the columns a PartsReceipt is read from, in the
 // order scanPartsReceipt reads them.
-const partsReceiptColumns = "id, job_id, file, name"
+const partsReceiptColumns = "id, job_id, file, name, pdf_pages"
 
 // scanPartsReceipt reads one row of partsReceiptColumns.
 func scanPartsReceipt(row interface{ Scan(...any) error }) (PartsReceipt, error) {
 	var p PartsReceipt
-	err := row.Scan(&p.ID, &p.Job, &p.StoredName, &p.UploadedName)
+	err := row.Scan(&p.ID, &p.Job, &p.StoredName, &p.UploadedName, &p.PDFPages)
 	return p, err
 }
 
@@ -63,7 +64,7 @@ func (r *Records) addPartsReceipt(ctx context.Context, p PartsReceipt) error {
 	if archived {
 		return ErrArchivedJob
 	}
-	if _, err := tx.ExecContext(ctx, "INSERT INTO parts_receipts (job_id, file, name) VALUES (?, ?, ?)", p.Job, p.StoredName, p.UploadedName); err != nil {
+	if _, err := tx.ExecContext(ctx, "INSERT INTO parts_receipts (job_id, file, name, pdf_pages) VALUES (?, ?, ?, ?)", p.Job, p.StoredName, p.UploadedName, p.PDFPages); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -96,6 +97,33 @@ func (r *Records) partsReceipts(ctx context.Context, number int64) ([]PartsRecei
 	return list, rows.Err()
 }
 
+// VehiclePartsReceipts returns the vehicle's parts receipts by job number,
+// with each job's receipts in the order they were attached.
+func (r *Records) VehiclePartsReceipts(ctx context.Context, vehicle int64) (map[int64][]PartsReceipt, error) {
+	list, err := r.vehiclePartsReceipts(ctx, vehicle)
+	if err != nil {
+		return nil, fmt.Errorf("records: list the parts receipts of vehicle %d: %w", vehicle, err)
+	}
+	return list, nil
+}
+
+func (r *Records) vehiclePartsReceipts(ctx context.Context, vehicle int64) (map[int64][]PartsReceipt, error) {
+	rows, err := r.db.QueryContext(ctx, "SELECT "+partsReceiptColumns+" FROM parts_receipts WHERE job_id IN (SELECT id FROM jobs WHERE vehicle_id = ?) ORDER BY id", vehicle)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	list := make(map[int64][]PartsReceipt)
+	for rows.Next() {
+		p, err := scanPartsReceipt(rows)
+		if err != nil {
+			return nil, err
+		}
+		list[p.Job] = append(list[p.Job], p)
+	}
+	return list, rows.Err()
+}
+
 // PartsReceipt returns the parts receipt with the given ID, or
 // ErrNoPartsReceipt.
 func (r *Records) PartsReceipt(ctx context.Context, id int64) (PartsReceipt, error) {
@@ -117,7 +145,7 @@ func readPartsReceipt(ctx context.Context, db interface {
 }
 
 // RemovePartsReceipt takes the parts receipt with the given ID off its job.
-// The caller deletes its file. It returns ErrArchivedJob for a job on an
+// The caller deletes its files. It returns ErrArchivedJob for a job on an
 // archived vehicle and ErrNoPartsReceipt when there is no such parts
 // receipt.
 func (r *Records) RemovePartsReceipt(ctx context.Context, id int64) error {
@@ -149,18 +177,18 @@ func (r *Records) removePartsReceipt(ctx context.Context, id int64) error {
 
 // partsReceiptFiles returns the stored names of the job's parts receipts.
 func partsReceiptFiles(ctx context.Context, tx *sql.Tx, number int64) ([]string, error) {
-	rows, err := tx.QueryContext(ctx, "SELECT file FROM parts_receipts WHERE job_id = ? ORDER BY id", number)
+	rows, err := tx.QueryContext(ctx, "SELECT file, pdf_pages FROM parts_receipts WHERE job_id = ? ORDER BY id", number)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var files []string
 	for rows.Next() {
-		var f string
-		if err := rows.Scan(&f); err != nil {
+		var f partsreceipts.StoredFile
+		if err := rows.Scan(&f.StoredName, &f.PDFPages); err != nil {
 			return nil, err
 		}
-		files = append(files, f)
+		files = append(files, f.Names()...)
 	}
 	return files, rows.Err()
 }

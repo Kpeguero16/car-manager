@@ -74,7 +74,7 @@
       </div>
       <div class="e3">
         {{- template "partsreceiptfield" .FileField}}
-        <span data-files>Photo of what you paid for parts. Optional. Drag files here, or add them to the job later.</span>
+        <span data-files>Photo or PDF of what you paid for parts. Optional. Drag files here, or add them to the job later.</span>
       </div>
       <p class="msg" role="alert" data-left hidden></p>
       <input type="hidden" name="spent_typed" value="{{if .SpentTyped}}1{{end}}">
@@ -90,7 +90,7 @@
      checks again. */}}
 {{define "partsreceiptfield"}}
         <label class="btn">+ {{.Label}} <input class="vh" type="file" name="parts_receipt" multiple accept="{{.Accept}}"
-          data-max-size="{{.MaxSize}}" data-max-chosen="{{.MaxChosen}}" data-not-a-photo="{{.NotAPhoto}}" data-too-big="{{.TooBig}}" data-too-much="{{.TooMuch}}"></label>
+          data-max-size="{{.MaxSize}}" data-max-chosen="{{.MaxChosen}}" data-unsupported="{{.Unsupported}}" data-too-big="{{.TooBig}}" data-too-much="{{.TooMuch}}"></label>
 {{- end}}
 
 {{/* A job's parts receipts, in place of the job form: all of them as
@@ -115,16 +115,16 @@
       <p class="msg" role="alert" data-left hidden></p>
       {{- with .Shown}}
       <p><a href="{{$.Path}}">← All parts receipts for this job</a></p>
-      <div class="rbig"><img src="{{$.FileURL .ID}}" alt="{{.UploadedName}}"></div>
+      {{if .PDFPages}}<p>{{.UploadedName}} <a class="btn" href="{{$.FileURL .ID}}">Open PDF</a></p>{{else}}<div class="rbig"><img src="{{$.FileURL .ID}}" alt="{{.UploadedName}}"></div>{{end}}
       {{- else}}
       {{- if .List}}
       <div class="rgrid">
         {{- range .List}}
-        <div class="rcard"><a class="rthumb" href="{{$.Path}}/{{.ID}}"><img src="{{$.FileURL .ID}}" alt="Open {{.UploadedName}}"></a><div class="cap"><span class="grow">{{.UploadedName}}</span>{{if not $.Archived}}<a class="act" href="{{$.Path}}/{{.ID}}/remove">Remove</a>{{end}}</div></div>
+        <div class="rcard">{{if .PDFPages}}<a class="btn" href="{{$.FileURL .ID}}">Open PDF</a>{{else}}<a class="rthumb" href="{{$.Path}}/{{.ID}}"><img src="{{$.FileURL .ID}}" alt="Open {{.UploadedName}}"></a>{{end}}<div class="cap"><span class="grow">{{.UploadedName}}</span>{{if not $.Archived}}<a class="act" href="{{$.Path}}/{{.ID}}/remove">Remove</a>{{end}}</div></div>
         {{- end}}
       </div>
       {{- else}}
-      <p class="dim">No parts receipts on this job yet.{{if not .Archived}} Add a photo, or drag files onto this page.{{end}}</p>
+      <p class="dim">No parts receipts on this job yet.{{if not .Archived}} Add a photo or PDF, or drag files onto this page.{{end}}</p>
       {{- end}}
       {{- end}}
       {{- if .Archived}}
