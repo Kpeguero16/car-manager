@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -41,10 +42,14 @@ func (b *Backups) Last() (time.Time, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	copies, err := b.copies()
-	if err != nil || len(copies) == 0 {
+	if err != nil {
 		return time.Time{}, err
 	}
-	return copies[len(copies)-1].at.In(b.clock.Now().Location()), nil
+	newest, ok := newestOf(copies)
+	if !ok {
+		return time.Time{}, nil
+	}
+	return newest.at.In(b.clock.Now().Location()), nil
 }
 
 type safeCopy struct {
@@ -90,7 +95,7 @@ func parseName(name string) (safeCopy, bool) {
 func (b *Backups) Make(ctx context.Context, r *records.Records) (string, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.makeCopy(ctx, r, false)
+	return b.makeCopy(ctx, r)
 }
 
 // MakeBeforeUpgrade makes the safe copy taken before the database is
@@ -100,53 +105,74 @@ func (b *Backups) Make(ctx context.Context, r *records.Records) (string, error) 
 func (b *Backups) MakeBeforeUpgrade(ctx context.Context, r *records.Records) (string, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.makeCopy(ctx, r, true)
-}
-
-// makeCopy writes a new safe copy and removes the oldest beyond keep. With
-// reuse, it returns the newest copy and removes nothing when that copy holds
-// the same bytes as the new one.
-func (b *Backups) makeCopy(ctx context.Context, r *records.Records, reuse bool) (string, error) {
-	if err := ctx.Err(); err != nil {
+	tmp, copies, err := b.snapshot(ctx, r)
+	if err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(b.dir, 0o750); err != nil {
+	defer os.Remove(tmp)
+	if newest, ok := newestOf(copies); ok {
+		path := filepath.Join(b.dir, newest.name)
+		same, err := sameBytes(tmp, path)
+		if err != nil {
+			// A copy the app cannot read, such as one restored by root,
+			// must not stop the upgrade. Make a new copy instead.
+			slog.Warn("compare with the newest safe copy", "err", err)
+		} else if same {
+			return path, nil
+		}
+	}
+	return b.publish(tmp, copies)
+}
+
+func (b *Backups) makeCopy(ctx context.Context, r *records.Records) (string, error) {
+	tmp, copies, err := b.snapshot(ctx, r)
+	if err != nil {
 		return "", err
+	}
+	defer os.Remove(tmp)
+	return b.publish(tmp, copies)
+}
+
+// snapshot has SQLite write a safe copy to a temporary file in the backups
+// folder. It returns that file and the existing copies, oldest first.
+func (b *Backups) snapshot(ctx context.Context, r *records.Records) (string, []safeCopy, error) {
+	if err := ctx.Err(); err != nil {
+		return "", nil, err
+	}
+	if err := os.MkdirAll(b.dir, 0o750); err != nil {
+		return "", nil, err
 	}
 	copies, err := b.copies()
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
+	f, err := os.CreateTemp(b.dir, ".copy-*")
+	if err != nil {
+		return "", nil, err
+	}
+	tmp := f.Name()
+	if err := f.Close(); err != nil {
+		os.Remove(tmp)
+		return "", nil, err
+	}
+	if err := r.SafeCopy(ctx, tmp); err != nil {
+		os.Remove(tmp)
+		return "", nil, err
+	}
+	return tmp, copies, nil
+}
+
+// publish gives the safe copy in tmp its dated name, then removes the
+// oldest copies beyond keep.
+func (b *Backups) publish(tmp string, copies []safeCopy) (string, error) {
 	// Use creation order for retention even if the clock is set back.
 	var sequence uint64 = 1
-	if len(copies) > 0 {
-		sequence = copies[len(copies)-1].sequence + 1
+	if newest, ok := newestOf(copies); ok {
+		sequence = newest.sequence + 1
 	}
 	name := fmt.Sprintf("%s-%06d.db", b.clock.Now().UTC().Format(stamp), sequence)
 	path := filepath.Join(b.dir, name)
-
-	f, err := os.CreateTemp(b.dir, ".copy-*")
-	if err != nil {
-		return "", err
-	}
-	defer os.Remove(f.Name())
-	if err := f.Close(); err != nil {
-		return "", err
-	}
-	if err := r.SafeCopy(ctx, f.Name()); err != nil {
-		return "", err
-	}
-	if reuse && len(copies) > 0 {
-		newest := filepath.Join(b.dir, copies[len(copies)-1].name)
-		same, err := sameBytes(f.Name(), newest)
-		if err != nil {
-			return "", err
-		}
-		if same {
-			return newest, nil
-		}
-	}
-	if err := os.Rename(f.Name(), path); err != nil {
+	if err := os.Rename(tmp, path); err != nil {
 		return "", err
 	}
 
@@ -157,6 +183,14 @@ func (b *Backups) makeCopy(ctx context.Context, r *records.Records, reuse bool) 
 		copies = copies[1:]
 	}
 	return path, nil
+}
+
+// newestOf returns the last of copies, which are oldest first.
+func newestOf(copies []safeCopy) (safeCopy, bool) {
+	if len(copies) == 0 {
+		return safeCopy{}, false
+	}
+	return copies[len(copies)-1], true
 }
 
 // sameBytes reports whether the files at a and b hold the same bytes.
