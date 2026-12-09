@@ -2,7 +2,7 @@
 
 You need a 64-bit x86 (AMD64) NAS and a folder on its own disk. Use a local disk for the data folder. A mounted SMB or NFS share can break the file locking the app needs.
 
-The OpenMediaVault screens below come from the OMV-Extras documentation for OpenMediaVault 8. Check the version on your NAS and use the plugin guide for that version if it differs. The Docker Compose commands were run on a local Docker installation with an AMD64 image and test records. The OpenMediaVault screens and Tailscale connection still need to be checked on the NAS. [Docker in OpenMediaVault 8](https://wiki.omv-extras.org/doku.php?id=omv8:docker_in_omv), [Compose plugin for OpenMediaVault 8](https://wiki.omv-extras.org/doku.php?id=omv8:omv8_plugins:docker_compose), [Compose plugin for OpenMediaVault 7](https://wiki.omv-extras.org/doku.php?id=omv7:omv7_plugins:docker_compose).
+The OpenMediaVault screens below come from the OMV-Extras documentation for OpenMediaVault 8, because a test can't click through them. Check the version on your NAS and use the plugin guide for that version if it differs. Every terminal command in this guide was run as written on Debian 13 with an AMD64 image and test records, with only the example paths and names filled in. That covers the data folder command, the update, stopping the app, listing and restoring a safe copy, putting the old database back, and resetting the password. The image came from a test registry because no version is published yet. The Tailscale steps come from Tailscale's documentation. Nobody has checked the OpenMediaVault screens or the Tailscale connection on a NAS yet. [Docker in OpenMediaVault 8](https://wiki.omv-extras.org/doku.php?id=omv8:docker_in_omv), [Compose plugin for OpenMediaVault 8](https://wiki.omv-extras.org/doku.php?id=omv8:omv8_plugins:docker_compose), [Compose plugin for OpenMediaVault 7](https://wiki.omv-extras.org/doku.php?id=omv7:omv7_plugins:docker_compose).
 
 ## Install
 
@@ -27,7 +27,9 @@ The image becomes available after the maintainer publishes the first version and
 
 ## Reach the app over Tailscale
 
-Connect the NAS and the computer to the same Tailscale network. Find the NAS in the Tailscale device list and copy its `100.x.y.z` address. On the computer, open `http://100.x.y.z:8080` with that address. Keep the NAS behind your router's firewall and leave port forwarding off for port 8080. [Tailscale IP addresses](https://tailscale.com/docs/concepts/tailscale-ip-addresses).
+Install Tailscale on the NAS and on the computer, and sign both in to the same Tailscale account. Tailscale's install page has the steps for each system, and the NAS uses the Linux steps. [Install Tailscale](https://tailscale.com/docs/install), [Install Tailscale on Linux](https://tailscale.com/docs/install/linux).
+
+Find the NAS in the Tailscale device list and copy its `100.x.y.z` address. On the computer, open `http://100.x.y.z:8080` with that address. Keep the NAS behind your router's firewall and leave port forwarding off for port 8080. [Tailscale IP addresses](https://tailscale.com/docs/concepts/tailscale-ip-addresses).
 
 ## Update
 
