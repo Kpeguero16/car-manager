@@ -3,7 +3,10 @@ package web
 import (
 	"errors"
 	"html/template"
+	"io"
 	"net/http"
+	"os"
+	"time"
 
 	"garage/internal/signin"
 )
@@ -14,6 +17,7 @@ const settingsPath = "/settings"
 // message it shows.
 var savedMessages = map[string]string{
 	"name":     "Saved the name on printouts.",
+	"backup":   "Made a safe copy.",
 	"password": "Changed the password. Every other browser is signed out.",
 }
 
@@ -27,14 +31,17 @@ func (s *Server) addSettings() error {
 	s.mux.Handle("GET "+settingsPath, s.signedIn(http.HandlerFunc(s.settingsPage)))
 	s.mux.Handle("POST "+settingsPath+"/name", s.signedIn(http.HandlerFunc(s.saveName)))
 	s.mux.Handle("POST "+settingsPath+"/password", s.signedIn(http.HandlerFunc(s.changePassword)))
+	s.mux.Handle("POST "+settingsPath+"/backup", s.signedIn(http.HandlerFunc(s.backUpNow)))
+	s.mux.Handle("POST "+settingsPath+"/backup/download", s.signedIn(http.HandlerFunc(s.downloadBackup)))
 	return nil
 }
 
 type settingsPage struct {
 	shellPage
-	Name    string
-	Saved   string
-	Version string
+	Name       string
+	Saved      string
+	Version    string
+	LastBackup string
 	// NameMessage and PasswordMessage are mistakes on the two forms.
 	NameMessage     string
 	PasswordMessage string
@@ -58,6 +65,14 @@ func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request, status i
 			return
 		}
 		page.Name = name
+	}
+	last, err := s.backups.Last()
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if !last.IsZero() {
+		page.LastBackup = last.Format("Jan 2, 2006 at 3:04 PM MST")
 	}
 	page.Version = s.Version
 	page.MinPasswordLength = signin.MinPasswordLength
@@ -100,4 +115,36 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, settingsPath+"?saved=password", http.StatusSeeOther)
+}
+
+func (s *Server) backUpNow(w http.ResponseWriter, r *http.Request) {
+	if _, err := s.backups.Make(r.Context(), s.records); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	http.Redirect(w, r, settingsPath+"?saved=backup", http.StatusSeeOther)
+}
+
+func (s *Server) downloadBackup(w http.ResponseWriter, r *http.Request) {
+	// Finish the zip before sending headers so an error cannot look like a
+	// successful download.
+	f, err := os.CreateTemp("", "garage-backup-*.zip")
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	defer os.Remove(f.Name())
+	defer f.Close()
+	if err := s.backups.WriteZIP(r.Context(), f, s.records); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	name := "garage-backup-" + s.clock.Now().Format("20060102-150405") + ".zip"
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", "attachment; filename="+name)
+	http.ServeContent(w, r, name, time.Time{}, f)
 }

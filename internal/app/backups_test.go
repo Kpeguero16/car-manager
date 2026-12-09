@@ -1,0 +1,234 @@
+package app_test
+
+import (
+	"archive/zip"
+	"encoding/binary"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"garage/internal/app"
+	"garage/internal/apptest"
+	"garage/internal/clock"
+)
+
+func TestBackUpNowMakesACopyOfLiveRecords(t *testing.T) {
+	a, b := setUp(t)
+	vehicle := addVehicle(t, b, accord)
+	b.Get("/settings").Shows(t, "Back up now", "Download backup")
+
+	p := b.Post("/settings/backup", nil)
+	if p.Path != "/settings" || p.Status != 200 {
+		t.Fatalf("Back up now ended on %s with status %d", p.Path, p.Status)
+	}
+	p.Shows(t, "Last safe copy", "Nov 21, 2026 at 9:00 AM UTC")
+
+	copies := safeCopies(t, a.DataDir)
+	showCopiedVehicle(t, copies[len(copies)-1], vehicle.Path)
+}
+
+func safeCopies(t *testing.T, dir string) []string {
+	t.Helper()
+	copies, err := filepath.Glob(filepath.Join(dir, "backups", "*.db"))
+	if err != nil || len(copies) == 0 {
+		t.Fatalf("find safe copies: %v, %v", copies, err)
+	}
+	return copies
+}
+
+func showCopiedVehicle(t *testing.T, copyPath, vehiclePath string) {
+	t.Helper()
+	data, err := os.ReadFile(copyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, app.DatabaseFile), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b := apptest.StartIn(t, dir, clock.NewManual(apptest.Start)).Browser()
+	b.SignIn(password)
+	b.Get(vehiclePath).Shows(t, "Honda Accord")
+}
+
+func TestBackupsKeepTheNewestThirty(t *testing.T) {
+	a, b := setUp(t)
+	oldest := safeCopies(t, a.DataDir)[0]
+	for range 30 {
+		p := b.Post("/settings/backup", nil)
+		if p.Status != 200 || p.Path != "/settings" {
+			t.Fatalf("Back up now ended on %s with status %d", p.Path, p.Status)
+		}
+	}
+	if got := len(safeCopies(t, a.DataDir)); got != 30 {
+		t.Errorf("kept %d safe copies, want 30", got)
+	}
+	if _, err := os.Stat(oldest); !os.IsNotExist(err) {
+		t.Errorf("the oldest safe copy should be gone: %v", err)
+	}
+}
+
+func TestNightlyBackupUsesTheAppsTimeZone(t *testing.T) {
+	zone := time.FixedZone("EST", -5*60*60)
+	c := clock.NewManual(time.Date(2026, 11, 21, 2, 58, 0, 0, zone))
+	a := apptest.StartIn(t, t.TempDir(), c)
+	b := a.Browser()
+	b.SetUp(password, "Main Street Garage")
+	vehicle := addVehicle(t, b, accord)
+	c.Advance(time.Minute)
+	b.Get("/settings").Lacks(t, "Nov 21, 2026 at 3:00 AM EST")
+	c.Advance(time.Minute)
+	b.Get("/settings").Shows(t, "Nov 21, 2026 at 3:00 AM EST")
+	copies := safeCopies(t, a.DataDir)
+	showCopiedVehicle(t, copies[len(copies)-1], vehicle.Path)
+}
+
+func TestStartupCatchesUpWhenTheLastBackupIsMoreThanADayOld(t *testing.T) {
+	a, b := setUp(t)
+	b.Post("/settings/backup", nil)
+	vehicle := addVehicle(t, b, accord)
+	a.Stop()
+	a.Clock.Advance(24 * time.Hour)
+	a = apptest.StartIn(t, a.DataDir, a.Clock)
+	b = a.Browser()
+	b.SignIn(password)
+	b.Get("/settings").Shows(t, "Nov 21, 2026 at 9:00 AM UTC")
+	a.Stop()
+	a.Clock.Advance(time.Minute)
+	a = apptest.StartIn(t, a.DataDir, a.Clock)
+	b = a.Browser()
+	b.SignIn(password)
+	b.Get("/settings").Shows(t, "Nov 22, 2026 at 9:01 AM UTC")
+	copies := safeCopies(t, a.DataDir)
+	showCopiedVehicle(t, copies[len(copies)-1], vehicle.Path)
+}
+
+func TestDownloadBackupIncludesFreshRecordsAndTheWholePartsReceiptsFolder(t *testing.T) {
+	a, b := setUp(t)
+	vehicle := addVehicle(t, b, accord)
+	dir := filepath.Join(a.DataDir, app.PartsReceiptsFolder)
+	if err := os.MkdirAll(filepath.Join(dir, "scan", "pages"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		app.PartsReceiptsFolder + "/photo.jpg":         "photo bytes",
+		app.PartsReceiptsFolder + "/scan/original.pdf": "original bytes",
+		app.PartsReceiptsFolder + "/scan/pages/1.jpg":  "page bytes",
+	}
+	for name, data := range want {
+		if err := os.WriteFile(filepath.Join(a.DataDir, name), []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := b.Post("/settings/backup/download", nil)
+	if p.Status != 200 || p.Header.Get("Content-Type") != "application/zip" ||
+		!strings.HasPrefix(p.Header.Get("Content-Disposition"), "attachment;") {
+		t.Fatalf("Download backup returned %d with headers %v", p.Status, p.Header)
+	}
+	z, err := zip.NewReader(strings.NewReader(p.Body), int64(len(p.Body)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := z.Open(app.PartsReceiptsFolder); err != nil {
+		t.Fatalf("open the parts receipts folder in the zip: %v", err)
+	}
+	for name, data := range want {
+		f, err := z.Open(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := io.ReadAll(f)
+		f.Close()
+		if err != nil || string(got) != data {
+			t.Errorf("read %s from the zip: %q, %v", name, got, err)
+		}
+	}
+	f, err := z.Open(app.DatabaseFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := io.ReadAll(f)
+	f.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), app.DatabaseFile)
+	if err := os.WriteFile(path, snapshot, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	showCopiedVehicle(t, path, vehicle.Path)
+}
+
+// The version 6 fixture was created by 2215b07 by setting up the app and
+// adding the Accord through HTTP. The conflict fixture has one extra table
+// named parts_receipts, so the next upgrade cannot create that table.
+func installOldDatabase(t *testing.T, fixture string) string {
+	t.Helper()
+	dir := t.TempDir()
+	data, err := os.ReadFile(filepath.Join("testdata", "backups", fixture))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, app.DatabaseFile), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func copySchemaVersion(t *testing.T, path string) uint32 {
+	t.Helper()
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	// The SQLite file header stores user_version as a big-endian integer
+	// at offset 60. Read it before opening the copy can upgrade it.
+	var version [4]byte
+	if _, err := f.ReadAt(version[:], 60); err != nil {
+		t.Fatal(err)
+	}
+	return binary.BigEndian.Uint32(version[:])
+}
+
+func TestStartupBacksUpAnEarlierDatabaseBeforeUpgrading(t *testing.T) {
+	dir := installOldDatabase(t, "version-6.db")
+	a := apptest.StartIn(t, dir, clock.NewManual(apptest.Start))
+	b := a.Browser()
+	b.SignIn(password)
+	b.Get("/vehicles/1").Shows(t, "Honda Accord")
+	a.Stop()
+	if got := copySchemaVersion(t, filepath.Join(dir, app.DatabaseFile)); got <= 6 {
+		t.Errorf("the database stayed on version %d", got)
+	}
+	copies := safeCopies(t, dir)
+	if len(copies) != 1 {
+		t.Fatalf("startup made %d safe copies, want one", len(copies))
+	}
+	if got := copySchemaVersion(t, copies[0]); got != 6 {
+		t.Errorf("the safe copy is version %d, want the original version 6", got)
+	}
+	showCopiedVehicle(t, copies[0], "/vehicles/1")
+}
+
+func TestFailedUpgradeStopsStartupAndNamesTheSafeCopy(t *testing.T) {
+	dir := installOldDatabase(t, "version-6-conflict.db")
+	a, err := app.New(app.Config{DataDir: dir, Clock: clock.NewManual(apptest.Start)})
+	if a != nil {
+		a.Close()
+		t.Fatal("startup returned an app after a failed upgrade")
+	}
+	if err == nil {
+		t.Fatal("startup did not report the failed upgrade")
+	}
+	copies := safeCopies(t, dir)
+	if len(copies) != 1 || !strings.Contains(err.Error(), copies[0]) {
+		t.Fatalf("startup error %q did not name the safe copy %v", err, copies)
+	}
+	if got := copySchemaVersion(t, copies[0]); got != 6 {
+		t.Errorf("the safe copy is version %d, want the original version 6", got)
+	}
+}

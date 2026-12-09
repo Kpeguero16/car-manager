@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"garage/internal/backups"
 	"garage/internal/clock"
 	"garage/internal/partsreceipts"
 	"garage/internal/records"
@@ -51,6 +52,7 @@ type Server struct {
 	records           *records.Records
 	partsReceiptFiles *partsreceipts.Folder
 	clock             clock.Clock
+	backups           *backups.Backups
 	pages             map[string]*template.Template
 	mux               *http.ServeMux
 
@@ -61,8 +63,8 @@ type Server struct {
 // New returns the server for the app. files is the parts receipts folder,
 // and c
 // gives "today" for the job form.
-func New(s *signin.SignIn, r *records.Records, files *partsreceipts.Folder, c clock.Clock) (*Server, error) {
-	srv := &Server{signin: s, records: r, partsReceiptFiles: files, clock: c, pages: map[string]*template.Template{}, mux: http.NewServeMux()}
+func New(s *signin.SignIn, r *records.Records, files *partsreceipts.Folder, c clock.Clock, copies *backups.Backups) (*Server, error) {
+	srv := &Server{signin: s, records: r, partsReceiptFiles: files, clock: c, backups: copies, pages: map[string]*template.Template{}, mux: http.NewServeMux()}
 	for _, name := range []string{"setup", "signin", "shell"} {
 		t, err := template.ParseFS(templateFiles, "templates/layout.html", "templates/"+name+".html")
 		if err != nil {

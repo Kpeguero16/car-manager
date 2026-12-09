@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"garage/internal/backups"
 	"garage/internal/clock"
 	"garage/internal/partsreceipts"
 	"garage/internal/records"
@@ -34,8 +35,9 @@ type Config struct {
 
 // App is the whole garage manager, ready to serve.
 type App struct {
-	records *records.Records
-	web     *web.Server
+	records     *records.Records
+	web         *web.Server
+	stopBackups func()
 }
 
 // New opens the database in cfg.DataDir, creating the folder, the file and
@@ -44,7 +46,8 @@ func New(cfg Config) (*App, error) {
 	if err := os.MkdirAll(cfg.DataDir, 0o750); err != nil {
 		return nil, fmt.Errorf("make the data folder: %w", err)
 	}
-	r, err := records.Open(filepath.Join(cfg.DataDir, DatabaseFile))
+	copies := backups.New(cfg.DataDir, DatabaseFile, PartsReceiptsFolder, cfg.Clock)
+	r, err := openRecords(context.Background(), cfg.DataDir, copies)
 	if err != nil {
 		return nil, err
 	}
@@ -53,20 +56,29 @@ func New(cfg Config) (*App, error) {
 		r.Close()
 		return nil, err
 	}
-	w, err := web.New(signin.New(r, cfg.Clock), r, files, cfg.Clock)
+	w, err := web.New(signin.New(r, cfg.Clock), r, files, cfg.Clock, copies)
 	if err != nil {
 		r.Close()
 		return nil, err
 	}
 	w.Version = cfg.Version
-	return &App{records: r, web: w}, nil
+	return &App{records: r, web: w, stopBackups: copies.Start(r)}, nil
+}
+
+func openRecords(ctx context.Context, dataDir string, copies *backups.Backups) (*records.Records, error) {
+	return records.Open(filepath.Join(dataDir, DatabaseFile), func(r *records.Records) (string, error) {
+		return copies.Make(ctx, r)
+	})
 }
 
 // Handler serves every page of the app.
 func (a *App) Handler() http.Handler { return a.web }
 
 // Close closes the database.
-func (a *App) Close() error { return a.records.Close() }
+func (a *App) Close() error {
+	a.stopBackups()
+	return a.records.Close()
+}
 
 // ResetPassword removes the password and every session from the database in
 // dataDir, for a mechanic who forgot the password. It does not create a
@@ -78,7 +90,8 @@ func ResetPassword(ctx context.Context, dataDir string) error {
 	} else if err != nil {
 		return err
 	}
-	r, err := records.Open(path)
+	copies := backups.New(dataDir, DatabaseFile, PartsReceiptsFolder, clock.System{})
+	r, err := openRecords(ctx, dataDir, copies)
 	if err != nil {
 		return err
 	}
