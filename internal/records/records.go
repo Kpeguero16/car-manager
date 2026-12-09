@@ -138,8 +138,9 @@ func (r *Records) check() error {
 	return nil
 }
 
-// upgrade runs every upgrade step the database has not had yet, each in its
-// own transaction.
+// upgrade runs every upgrade step the database has not had yet, all in one
+// transaction. A step that fails leaves the database as it was, so the safe
+// copy named in the error matches it.
 func (r *Records) upgrade(existing bool, beforeUpgrade func(*Records) (string, error)) error {
 	var version int
 	if err := r.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
@@ -156,32 +157,32 @@ func (r *Records) upgrade(existing bool, beforeUpgrade func(*Records) (string, e
 			return err
 		}
 	}
-	for v := version + 1; v <= len(upgrades); v++ {
-		if err := r.upgradeTo(v); err != nil {
-			if safeCopy != "" {
-				return fmt.Errorf("records: upgrade to version %d failed; pre-upgrade safe copy at %s: %w", v, safeCopy, err)
-			}
-			return fmt.Errorf("records: upgrade to version %d: %w", v, err)
-		}
+	if version == len(upgrades) {
+		return nil
 	}
-	return nil
-}
-
-// upgradeTo runs the step that takes the database to version, in one
-// transaction.
-func (r *Records) upgradeTo(version int) error {
+	failed := func(v int, err error) error {
+		if safeCopy != "" {
+			return fmt.Errorf("records: upgrade to version %d failed; pre-upgrade safe copy at %s: %w", v, safeCopy, err)
+		}
+		return fmt.Errorf("records: upgrade to version %d: %w", v, err)
+	}
 	tx, err := r.db.Begin()
 	if err != nil {
-		return err
+		return failed(version+1, err)
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(upgrades[version-1]); err != nil {
-		return err
+	for v := version + 1; v <= len(upgrades); v++ {
+		if _, err := tx.Exec(upgrades[v-1]); err != nil {
+			return failed(v, err)
+		}
 	}
-	if _, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", version)); err != nil {
-		return err
+	if _, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", len(upgrades))); err != nil {
+		return failed(len(upgrades), err)
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return failed(len(upgrades), err)
+	}
+	return nil
 }
 
 // Close closes the database.
