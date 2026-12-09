@@ -1,9 +1,10 @@
 // Parts receipts on the job form and on a job's parts receipts. He picks
 // files with the button or drags them anywhere onto the page. The browser
-// leaves out a file that isn't a JPEG, PNG, HEIC or PDF file or is over 25 MB,
-// and one that would take the files on one save past what the app takes in
-// one form, and says so. The limits and reasons come from the server, on
-// the file field, so both say the same. The server checks every file again.
+// leaves out a file that isn't a JPEG, PNG, HEIC or PDF file by its content
+// or is over 25 MB, and one that would take the files on one save past what
+// the app takes in one form, and says so. The limits and reasons come from
+// the server, on the file field, so both say the same. The server checks
+// every file again.
 // On the job form the files wait, shown small with their names, until he
 // saves the job. On a job's parts receipts they are sent at once.
 (function () {
@@ -17,27 +18,44 @@
   const limits = input.dataset;
   const maxSize = Number(limits.maxSize);
   const maxChosen = Number(limits.maxChosen);
-  // The accept list holds media types, like image/png, and endings, like
-  // .heic.
-  const accepted = input.accept.split(",");
-  const types = accepted.filter((a) => !a.startsWith("."));
-  const endings = accepted.filter((a) => a.startsWith("."));
+  const heicBrands = ["heic", "heix", "heim", "heis", "hevc", "hevx"];
   // The browser can show these small before sending. It can't show HEIC.
   const shown = ["image/jpeg", "image/png"];
   let chosen = [];
   let taking = Promise.resolve();
 
-  // A renamed PDF may have no useful type or extension. Its first five
-  // bytes identify it. Photos still use the type or extension as a hint.
+  // A file's first bytes say what it is, whatever its name or the type the
+  // browser guesses from the name. The server looks for the same ones, in
+  // the partsreceipts package.
   async function kindOf(file) {
-    const header = await file.slice(0, 5).text().catch(() => "");
-    if (header === "%PDF-") return "application/pdf";
-    if (types.includes(file.type)) return file.type;
-    const name = file.name.toLowerCase();
-    if (!file.type && endings.some((ending) => name.endsWith(ending))) {
-      return name.endsWith(".pdf") ? "application/pdf" : "image/heic";
-    }
-    return "";
+    const bytes = await file.slice(0, 64).arrayBuffer().catch(() => new ArrayBuffer(0));
+    // One character for each byte, to compare the bytes as text.
+    const head = String.fromCharCode(...new Uint8Array(bytes));
+    if (head.startsWith("%PDF-")) return "application/pdf";
+    if (head.startsWith("\xFF\xD8\xFF")) return "image/jpeg";
+    if (head.startsWith("\x89PNG\r\n\x1a\n")) return "image/png";
+    // An HEIC file starts with an ftyp box: its size, "ftyp", the major
+    // brand, a version, then the compatible brands, four bytes each.
+    if (head.length < 16 || head.slice(4, 8) !== "ftyp") return "";
+    let size = new DataView(bytes).getUint32(0);
+    if (size < 16 || size > head.length) size = head.length;
+    const brands = [head.slice(8, 12)];
+    for (let i = 16; i + 4 <= size; i += 4) brands.push(head.slice(i, i + 4));
+    return brands.some((brand) => heicBrands.includes(brand)) ? "image/heic" : "";
+  }
+
+  // say shows what the browser left out, or nothing.
+  function say(text) {
+    left.textContent = text;
+    left.hidden = !text;
+  }
+
+  // Sending at once loads the page again, so what the browser left out of
+  // that upload waits in this tab for the next page to show.
+  const leftKey = "garage-left-out " + form.action;
+  if (sendAtOnce) {
+    say(sessionStorage.getItem(leftKey) || "");
+    sessionStorage.removeItem(leftKey);
   }
 
   async function take(files) {
@@ -57,10 +75,12 @@
       chosen.push({file, kind});
       total += file.size;
     }
-    left.textContent = messages.join(" ");
-    left.hidden = !messages.length;
+    say(messages.join(" "));
     keep();
-    if (sendAtOnce && chosen.length) form.submit();
+    if (sendAtOnce && chosen.length) {
+      sessionStorage.setItem(leftKey, left.textContent);
+      form.submit();
+    }
   }
 
   // Finish checking one selection before adding the next.

@@ -969,6 +969,133 @@ func TestMyRecordsPrintsPartsReceiptsOnANewPageUnlessTurnedOff(t *testing.T) {
 	}
 }
 
+// signedInChrome is a Chrome tab signed in to the app at appURL.
+func signedInChrome(t *testing.T, appURL string) context.Context {
+	t.Helper()
+	ctx := newChrome(t)
+	if err := chromedp.Do(ctx, chromedp.Navigate(appURL+"/signin"),
+		chromedp.SendKeys(chromedp.CSS(`input[name="password"]`), password),
+		chromedp.Click(chromedp.CSS(`button[type="submit"]`)),
+		chromedp.WaitVisible(chromedp.CSS(`nav.tabs`))); err != nil {
+		t.Fatal(err)
+	}
+	return ctx
+}
+
+// named copies a sample parts receipt to a file with the given name, for the
+// browser to pick, and returns its path.
+func named(t *testing.T, dir, file, name string) string {
+	t.Helper()
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, sample(t, file, name).Content, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestInABrowserAPartsReceiptIsTakenByItsContentNotItsName(t *testing.T) {
+	b, vehicle := vehicleWithJobs(t)
+	logJob(t, b, vehicle, job{date: "2026-11-18", services: []string{"Oil change"}})
+	appURL := b.App().URL
+	ctx := signedInChrome(t, appURL)
+	dir := t.TempDir()
+	files := []string{
+		named(t, dir, "receipt.png", "scan"),
+		named(t, dir, "wide.jpg", "photo.txt"),
+		named(t, dir, "iphone-portrait.heic", "phone.dat"),
+		named(t, dir, "not-a-photo.jpg", "notes.jpg"),
+	}
+	if err := chromedp.Do(ctx, chromedp.Navigate(appURL+vehicle+"/jobs/1001/edit"),
+		chromedp.WaitVisible(chromedp.CSS(`#job-form`)),
+		chromedp.SetUploadFiles(chromedp.CSS(`#job-form input[name="parts_receipt"]`), files),
+		chromedp.WaitVisible(chromedp.CSS(`#job-form [data-left]:not([hidden])`))); err != nil {
+		t.Fatal(err)
+	}
+	read := func(js string) string {
+		t.Helper()
+		got, err := chromedp.Run(ctx, chromedp.Evaluate[string](js))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	waiting := read(`[...document.querySelectorAll("#job-form .fchip .fname")].map((s) => s.textContent).join(", ")
+		+ " | " + document.querySelector("#job-form [data-left]").textContent`)
+	if want := "scan, photo.txt, phone.dat | Left out notes.jpg: it isn't a JPEG, PNG, HEIC or PDF file."; waiting != want {
+		t.Fatalf("after picking four files the form reads %q, want %q", waiting, want)
+	}
+	// The PNG and the JPEG show small, though their names don't say what
+	// they are. The browser can't show HEIC.
+	if err := chromedp.Do(ctx, chromedp.WaitVisible(chromedp.CSS(`#job-form .fchip:nth-child(3) .badge`))); err != nil {
+		t.Fatal(err)
+	}
+	small, err := chromedp.Run(ctx, chromedp.Evaluate[int](`Promise.all([...document.querySelectorAll("#job-form .fchip img")].map((i) => i.decode()))
+		.then((all) => all.length)`, chromedp.EvalAwaitPromise))
+	if err != nil || small != 2 {
+		t.Errorf("the form shows %d photos small, want 2 (%v)", small, err)
+	}
+
+	if err := chromedp.Do(ctx, chromedp.Click(chromedp.CSS(`#job-form button[type="submit"]`)),
+		chromedp.WaitVisible(chromedp.CSS(`tr.new`))); err != nil {
+		t.Fatal(err)
+	}
+	receipts, err := chromedp.Run(ctx, chromedp.Text(chromedp.CSS(`tr.new td.rcs`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if haveVips(t) && receipts != "3 parts receipts" {
+		t.Errorf("after saving, the job's parts receipts read %q, want 3 parts receipts", receipts)
+	}
+}
+
+func TestInABrowserTheReasonAPartsReceiptWasLeftOutStaysAfterTheOthersAreSent(t *testing.T) {
+	needsVips(t)
+	b, vehicle := vehicleWithJobs(t)
+	logJob(t, b, vehicle, job{date: "2026-11-18", services: []string{"Oil change"}})
+	appURL := b.App().URL
+	ctx := signedInChrome(t, appURL)
+	dir := t.TempDir()
+	files := []string{
+		named(t, dir, "receipt.png", "scan.png"),
+		named(t, dir, "not-a-photo.jpg", "notes.txt"),
+		named(t, dir, "over-25-mb.jpg", "huge.jpg"),
+	}
+	panel := appURL + vehicle + "/jobs/1001/parts-receipts"
+	// The good photo is sent at once, which loads the page again.
+	if err := chromedp.Do(ctx, chromedp.Navigate(panel),
+		chromedp.WaitVisible(chromedp.CSS(`#parts-receipts`)),
+		chromedp.SetUploadFiles(chromedp.CSS(`#parts-receipts input[name="parts_receipt"]`), files),
+		chromedp.WaitVisible(chromedp.CSS(`#parts-receipts .rcard`))); err != nil {
+		t.Fatal(err)
+	}
+	// The photo's card can show before the new page's script has run.
+	if _, err := chromedp.Run(ctx, chromedp.Poll[bool](`document.readyState === "complete"`)); err != nil {
+		t.Fatal(err)
+	}
+	left := func() string {
+		t.Helper()
+		got, err := chromedp.Run(ctx, chromedp.Evaluate[string](
+			`[...document.querySelectorAll("#parts-receipts .msg:not([hidden])")].map((m) => m.textContent).join(" | ")`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	want := "Left out notes.txt: it isn't a JPEG, PNG, HEIC or PDF file. Left out huge.jpg: it is over 25 MB."
+	if got := left(); got != want {
+		t.Errorf("after sending the good photo the page says %q, want %q", got, want)
+	}
+
+	// The message is about that upload only.
+	if err := chromedp.Do(ctx, chromedp.Navigate(panel),
+		chromedp.WaitVisible(chromedp.CSS(`#parts-receipts .rcard`))); err != nil {
+		t.Fatal(err)
+	}
+	if got := left(); got != "" {
+		t.Errorf("opening the parts receipts again still says %q", got)
+	}
+}
+
 // pdfText is the text in pdf as pdftotext reads it, line by line as laid
 // out on the page, with runs of white space collapsed to one space. With no
 // pdftotext on the computer the test is skipped, except in CI, where it
