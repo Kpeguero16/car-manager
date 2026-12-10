@@ -52,9 +52,6 @@ func (s *Server) addVehicles() error {
 	return nil
 }
 
-// vehiclesTab is the shell around every screen of the tab.
-var vehiclesTab = shellPage{Tab: Tabs[0], Tabs: Tabs}
-
 // vehicleList is the vehicle list on the left of every screen of the tab.
 type vehicleList struct {
 	// Customers are every vehicle by customer, archived ones included.
@@ -73,6 +70,10 @@ type vehicleList struct {
 	// Due is what each vehicle is due for, by vehicle ID.
 	Due map[int64][]records.Due
 }
+
+// shell is the top bar around every screen of the tab. Its count of vehicles
+// due comes from the list, so the page reads what is due once.
+func (l vehicleList) shell() shellPage { return newShell(Tabs[0].Path, len(l.Due)) }
 
 // vehicleList loads the vehicle list with picked's row on, or with the "All
 // jobs" row on when allJobs is true. A picked vehicle with ID 0 turns no
@@ -135,7 +136,7 @@ func (s *Server) renderVehicleForm(w http.ResponseWriter, r *http.Request, statu
 	for _, c := range list.Customers {
 		form.Customers = append(form.Customers, c.Name)
 	}
-	s.render(w, r, status, "vehicleform", vehicleFormPage{shellPage: vehiclesTab, vehicleList: list, Form: form})
+	s.render(w, r, status, "vehicleform", vehicleFormPage{shellPage: list.shell(), vehicleList: list, Form: form})
 }
 
 // vehiclePath is the address of a vehicle's page.
@@ -292,7 +293,7 @@ func (s *Server) renderVehicleDelete(w http.ResponseWriter, r *http.Request, sta
 	if !ok {
 		return
 	}
-	s.render(w, r, status, "vehicledelete", vehicleDeletePage{shellPage: vehiclesTab, vehicleList: list, Vehicle: v, Message: message})
+	s.render(w, r, status, "vehicledelete", vehicleDeletePage{shellPage: list.shell(), vehicleList: list, Vehicle: v, Message: message})
 }
 
 // deleteVehiclePage asks before deleting the vehicle, since a delete can't be

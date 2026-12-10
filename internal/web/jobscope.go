@@ -169,7 +169,7 @@ func (sc jobScope) page(ctx context.Context, recs *records.Records, list vehicle
 		if err != nil {
 			return "", nil, err
 		}
-		page := allJobsPage{shellPage: vehiclesTab, vehicleList: list, Jobs: all, Entry: entry, scope: sc}
+		page := allJobsPage{shellPage: list.shell(), vehicleList: list, Jobs: all, Entry: entry, scope: sc}
 		for _, m := range all.Months {
 			for _, j := range m.Jobs {
 				if j.Number == saved {
@@ -184,7 +184,7 @@ func (sc jobScope) page(ctx context.Context, recs *records.Records, list vehicle
 	if err != nil {
 		return "", nil, err
 	}
-	page := vehicleJobsPage{shellPage: vehiclesTab, vehicleList: list, Vehicle: sc.vehicle, Jobs: jobs, Entry: entry, scope: sc}
+	page := vehicleJobsPage{shellPage: list.shell(), vehicleList: list, Vehicle: sc.vehicle, Jobs: jobs, Entry: entry, scope: sc}
 	for _, j := range jobs.Jobs {
 		if j.Number == saved {
 			page.SavedNumber = saved

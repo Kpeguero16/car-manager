@@ -177,12 +177,7 @@ func (s *Server) exportPage(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	page := exportPage{shellPage: shellPage{Tabs: Tabs}, Customers: customers}
-	for _, tab := range Tabs {
-		if tab.Path == exportPath {
-			page.Tab = tab
-		}
-	}
+	page := exportPage{Customers: customers}
 	q := r.URL.Query()
 	v, ok := exportVehicle(customers, q.Get("vehicle"))
 	if !ok {
@@ -193,6 +188,10 @@ func (s *Server) exportPage(w http.ResponseWriter, r *http.Request) {
 		if page.Sheet, ok = s.vehicleSheet(w, r, v, pickedPrintout(q.Get("printout")), q.Get("parts-receipts") != "off"); !ok {
 			return
 		}
+	}
+	if page.shellPage, err = s.tabShell(r.Context(), exportPath); err != nil {
+		s.fail(w, r, err)
+		return
 	}
 	s.render(w, r, http.StatusOK, "export", page)
 }
@@ -252,5 +251,5 @@ func (s *Server) customerReceiptPage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	s.render(w, r, http.StatusOK, "customerreceipt", customerReceiptPage{shellPage: vehiclesTab, vehicleList: list, Back: j.scope.back(), By: by, Job: j.VehicleJob})
+	s.render(w, r, http.StatusOK, "customerreceipt", customerReceiptPage{shellPage: list.shell(), vehicleList: list, Back: j.scope.back(), By: by, Job: j.VehicleJob})
 }

@@ -145,12 +145,7 @@ func drawChart(spans []records.Span, labelLayout, nameLayout string) []barPair {
 // year, ?year=all for all time, and this year when it names none.
 func (s *Server) moneyPage(w http.ResponseWriter, r *http.Request) {
 	thisYear := s.clock.Now().Year()
-	page := moneyPage{shellPage: shellPage{Tabs: Tabs}}
-	for _, tab := range Tabs {
-		if tab.Path == moneyPath {
-			page.Tab = tab
-		}
-	}
+	var page moneyPage
 	q := r.URL.Query().Get("year")
 	if q == "" {
 		q = strconv.Itoa(thisYear)
@@ -184,5 +179,9 @@ func (s *Server) moneyPage(w http.ResponseWriter, r *http.Request) {
 	}
 	page.Picker = append(page.Picker, allTime)
 	page.Chart = drawChart(spans, page.Period.labelLayout, page.Period.nameLayout)
+	if page.shellPage, err = s.tabShell(r.Context(), moneyPath); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	s.render(w, r, http.StatusOK, "money", page)
 }
