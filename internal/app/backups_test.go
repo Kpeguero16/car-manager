@@ -167,34 +167,80 @@ func TestDownloadBackupIncludesFreshRecordsAndTheWholePartsReceiptsFolder(t *tes
 	showRestoredVehicle(t, snapshot, vehicle.Path)
 }
 
-// A download made while another browser saves and deletes jobs with parts
-// receipts holds every file its records name. Whether a download lands in
-// the middle of a change depends on timing, so a broken app can pass this
-// test, but a working one never fails it.
+// A download made while another browser attaches and removes parts receipts
+// holds every file its records name. Whether a download lands in the middle
+// of a change depends on timing, so a broken app can pass this test, but a
+// working one never fails it.
 func TestADownloadTakenWhilePartsReceiptsChangeHasEveryFileItsRecordsName(t *testing.T) {
 	needsVips(t)
 	b, accordPage := vehicleWithJobs(t)
 	photo := sample(t, "receipt.png", "scan.png")
 	oil := job{date: "2026-11-18", services: []string{"Oil change"}}
 
+	// The other browser changes parts receipts each way the app can, over
+	// and over. It keeps what went wrong for this goroutine to report, as
+	// only the test's own goroutine may stop the test.
 	other := b.Copy()
-	stop, done := make(chan struct{}), make(chan struct{})
+	var problems []string
+	rounds := 0
+	stop, started, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(done)
-		for number := 1001; ; number++ {
+		expect := func(what string, p apptest.Page, path string) bool {
+			if p.Status != http.StatusOK || p.Path != path {
+				problems = append(problems, fmt.Sprintf("%s ended on %s with status %d", what, p.Path, p.Status))
+				return false
+			}
+			return true
+		}
+		for {
 			select {
 			case <-stop:
 				return
 			default:
 			}
-			other.PostFiles(accordPage+"/jobs", oil.form(), "parts_receipt", photo, photo)
-			other.Post(fmt.Sprintf("%s/jobs/%d/delete", accordPage, number), nil)
+			p := other.PostFiles(accordPage+"/jobs", oil.form(), "parts_receipt", photo)
+			if !expect("saving a job with a parts receipt", p, accordPage) {
+				return
+			}
+			saved := savedJob.FindStringSubmatch(p.Body)
+			if saved == nil {
+				problems = append(problems, "saving a job with a parts receipt said nothing about the job")
+				return
+			}
+			panel := fmt.Sprintf("%s/jobs/%s/parts-receipts", accordPage, saved[1])
+			p = other.PostFiles(panel, nil, "parts_receipt", photo)
+			if !expect("adding a parts receipt", p, panel) {
+				return
+			}
+			for _, picture := range photos(t, p) {
+				p = other.Post(panel+"/"+strings.TrimPrefix(picture, "/parts-receipts/")+"/remove", nil)
+				if !expect("removing a parts receipt", p, panel) {
+					return
+				}
+				break
+			}
+			p = other.Post(accordPage+"/jobs/"+saved[1]+"/delete", nil)
+			if !expect("deleting the job", p, accordPage) {
+				return
+			}
+			if rounds++; rounds == 1 {
+				close(started)
+			}
 		}
 	}()
 	defer func() {
 		close(stop)
 		<-done
+		for _, problem := range problems {
+			t.Error(problem)
+		}
 	}()
+	select {
+	case <-started:
+	case <-done:
+		return // the deferred function reports why
+	}
 
 	for i := range 5 {
 		p := b.Post("/settings/backup/download", nil)
@@ -213,8 +259,12 @@ func TestADownloadTakenWhilePartsReceiptsChangeHasEveryFileItsRecordsName(t *tes
 	}
 }
 
-// partsReceiptsLink is the link in a job row's "Parts receipts" cell.
-var partsReceiptsLink = regexp.MustCompile(`<a class="rc[^"]*" href="([^"]+)"`)
+var (
+	// partsReceiptsLink is the link in a job row's "Parts receipts" cell.
+	partsReceiptsLink = regexp.MustCompile(`<a class="rc[^"]*" href="([^"]+)"`)
+	// savedJob is the message after a save, with the job's number.
+	savedJob = regexp.MustCompile(`Saved job (\d+)`)
+)
 
 // restoreDownload puts the database and the parts receipts folder from a
 // download's zip in a new data folder, and returns a signed-in browser on an

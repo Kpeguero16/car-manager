@@ -7,7 +7,7 @@ Rules for code in this repo. Follow them when you write code, and check a diff a
 Each module in the spec's "Modules" section is its own package, and code that needs a module's job calls that package.
 
 - `records` is the only code that talks to SQLite. Its operations use the glossary's words, such as adding a vehicle, and it checks a record before saving it.
-- `records` keeps each parts receipt's row and its files in step. It stores the files before saving the row and deletes them after the row is gone, so no row names a missing file. Other code attaches, removes and opens parts receipts through `records`, and a backup reads the parts receipts folder through `HoldPartsReceipts`.
+- `records` also keeps each parts receipt's row and its files in step, using `partsreceipts` for the files. Other code attaches, removes and opens parts receipts through `records`.
 - `web` holds the handlers, templates and static files. `app` and `cmd/garage` pass its handler to the server and handle no requests themselves.
 - `signin` owns the password, sessions, first-run setup, the slowdown after wrong guesses and the name on printouts.
 - `clock` is the one source of the current time. Code that needs the time takes a clock, so a test can control it.

@@ -67,7 +67,7 @@ func (r *Records) AttachPartsReceipts(ctx context.Context, number int64, uploads
 	}
 	// Check the job first, so a job that takes no parts receipts converts
 	// nothing.
-	if err := jobTakesPartsReceipts(ctx, r.db, number); err != nil {
+	if err := checkJobTakesPartsReceipts(ctx, r.db, number); err != nil {
 		if !errors.Is(err, ErrNoJob) && !errors.Is(err, ErrArchivedJob) {
 			err = fmt.Errorf("records: attach parts receipts to job %d: %w", number, err)
 		}
@@ -124,7 +124,7 @@ func (r *Records) addPartsReceipt(ctx context.Context, p PartsReceipt) error {
 	defer tx.Rollback()
 	// The job may have been deleted, or its vehicle archived, while the
 	// file was converted.
-	if err := jobTakesPartsReceipts(ctx, tx, p.Job); err != nil {
+	if err := checkJobTakesPartsReceipts(ctx, tx, p.Job); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, "INSERT INTO parts_receipts (job_id, file, name, pdf_pages) VALUES (?, ?, ?, ?)", p.Job, p.StoredName, p.UploadedName, p.PDFPages); err != nil {
@@ -133,9 +133,9 @@ func (r *Records) addPartsReceipt(ctx context.Context, p PartsReceipt) error {
 	return tx.Commit()
 }
 
-// jobTakesPartsReceipts returns ErrNoJob unless there is a job with the given
-// number, and ErrArchivedJob when it is on an archived vehicle.
-func jobTakesPartsReceipts(ctx context.Context, q rowQuerier, number int64) error {
+// checkJobTakesPartsReceipts returns ErrNoJob unless there is a job with the
+// given number, and ErrArchivedJob when it is on an archived vehicle.
+func checkJobTakesPartsReceipts(ctx context.Context, q rowQuerier, number int64) error {
 	var found int
 	var archived bool
 	if err := q.QueryRowContext(ctx,
@@ -241,7 +241,8 @@ func readPartsReceipt(ctx context.Context, q rowQuerier, id int64) (PartsReceipt
 // photo, or the PDF as uploaded, when page is 0, and otherwise the picture of
 // that page of a PDF. The caller closes the file. It returns
 // ErrNoPartsReceipt when there is no such parts receipt or page, including
-// one removed while it was being opened.
+// one removed while it was being opened. A file missing while its row is
+// still there is an error, as no row should name a missing file.
 func (r *Records) OpenPartsReceipt(ctx context.Context, id int64, page int) (PartsReceipt, *os.File, error) {
 	p, err := r.PartsReceipt(ctx, id)
 	if err != nil {
@@ -256,7 +257,10 @@ func (r *Records) OpenPartsReceipt(ctx context.Context, id int64, page int) (Par
 	}
 	f, err := r.files.Open(name)
 	if errors.Is(err, fs.ErrNotExist) {
-		return p, nil, ErrNoPartsReceipt
+		// Removed since its row was read, unless the row is still there.
+		if _, again := readPartsReceipt(ctx, r.db, id); errors.Is(again, ErrNoPartsReceipt) {
+			return p, nil, ErrNoPartsReceipt
+		}
 	}
 	return p, f, err
 }
