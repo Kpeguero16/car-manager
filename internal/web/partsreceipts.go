@@ -103,11 +103,14 @@ func partsReceiptURL(id int64) string {
 }
 
 // partsReceiptsCell is the "Parts receipts" cell of a job row: how many the
-// job has, leading to them.
+// job has, leading to them. Picks is true when the job's parts receipts are
+// open above, so its "+ Add" picks files there rather than leading to the
+// page already open.
 type partsReceiptsCell struct {
 	Path     string
 	Count    int
 	Archived bool
+	Picks    bool
 }
 
 // partsReceiptsPath is the address of the parts receipts of the job with
@@ -117,21 +120,28 @@ func (sc jobScope) partsReceiptsPath(number int64) string {
 }
 
 // partsReceiptsCell is the "Parts receipts" cell of a job's row on the
-// scope's page. archived is true when the job's vehicle is archived.
-func (sc jobScope) partsReceiptsCell(j records.Job, archived bool) partsReceiptsCell {
-	return partsReceiptsCell{Path: sc.partsReceiptsPath(j.Number), Count: j.PartsReceipts, Archived: archived}
+// scope's page. archived is true when the job's vehicle is archived, and
+// entry is what the page shows above its jobs.
+func (sc jobScope) partsReceiptsCell(j records.Job, archived bool, entry jobEntry) partsReceiptsCell {
+	open := entry.PartsReceipts
+	return partsReceiptsCell{
+		Path:     sc.partsReceiptsPath(j.Number),
+		Count:    j.PartsReceipts,
+		Archived: archived,
+		Picks:    open != nil && !open.Archived && open.Job.Number == j.Number,
+	}
 }
 
 // PartsReceiptsCell is the "Parts receipts" cell of job j's row on the
 // vehicle's page.
 func (p vehicleJobsPage) PartsReceiptsCell(j records.Job) partsReceiptsCell {
-	return p.scope.partsReceiptsCell(j, p.Vehicle.Archived)
+	return p.scope.partsReceiptsCell(j, p.Vehicle.Archived, p.Entry)
 }
 
 // PartsReceiptsCell is the "Parts receipts" cell of job j's row on "All
 // jobs".
 func (p allJobsPage) PartsReceiptsCell(j records.VehicleJob) partsReceiptsCell {
-	return p.scope.partsReceiptsCell(j.Job, j.Vehicle.Archived)
+	return p.scope.partsReceiptsCell(j.Job, j.Vehicle.Archived, p.Entry)
 }
 
 // partsReceiptRoutes serves the parts receipts of the job at path: on the

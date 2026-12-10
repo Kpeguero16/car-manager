@@ -75,6 +75,12 @@ type Folder struct {
 // Open returns the parts receipts folder at dir, and creates it if it is
 // missing.
 func Open(dir string) (*Folder, error) {
+	// vipsthumbnail reads a relative output path from the input photo's
+	// folder, a temporary one, so the folder's path must be absolute.
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, fmt.Errorf("partsreceipts: find the parts receipts folder: %w", err)
+	}
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return nil, fmt.Errorf("partsreceipts: make the parts receipts folder: %w", err)
 	}
