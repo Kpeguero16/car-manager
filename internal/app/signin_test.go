@@ -18,11 +18,18 @@ const password = "correct horse"
 func setUp(t *testing.T) (*apptest.App, *apptest.Browser) {
 	t.Helper()
 	a := apptest.New(t)
+	return a, setUpApp(t, a)
+}
+
+// setUpApp sets up the running app a, and returns the browser that set it
+// up, which is signed in.
+func setUpApp(t *testing.T, a *apptest.App) *apptest.Browser {
+	t.Helper()
 	b := a.Browser()
 	if p := b.SetUp(password, "Main Street Garage"); p.Path != "/vehicles" {
 		t.Fatalf("setup ended on %s", p.Path)
 	}
-	return a, b
+	return b
 }
 
 func TestARequestWithoutASessionGetsTheSignInPage(t *testing.T) {

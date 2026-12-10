@@ -176,30 +176,31 @@ func TestAddOnTheOpenJobsRowPicksFiles(t *testing.T) {
 		if !fileField.MatchString(p.Body) {
 			t.Errorf("%s has no file field for the Add on its row to pick with", path)
 		}
-		cells := addCell.FindAllStringSubmatch(p.Body, -1)
-		got := map[string]string{}
-		for _, m := range cells {
-			got[m[1]] = m[0]
+		// The newest job's row is first: job 1002, then job 1001, whose
+		// parts receipts are open.
+		var cells []string
+		for _, m := range partsReceiptCell.FindAllStringSubmatch(p.Body, -1) {
+			cells = append(cells, m[1])
 		}
-		if pick := `<label class="rc none" for="parts-receipt-file">+ Add</label>`; got[""] != pick {
-			t.Errorf("on %s the open job's Add is %q, want %q", path, got[""], pick)
+		if len(cells) != 2 {
+			t.Fatalf("%s has %d parts receipts cells, want 2", path, len(cells))
 		}
 		other := strings.TrimSuffix(path, "1001/parts-receipts") + "1002/parts-receipts"
-		if _, ok := got[other]; !ok {
-			t.Errorf("on %s the other job's Add doesn't lead to %s; the Adds are %q", path, other, cells)
+		if want := `<a class="rc none" href="` + other + `">+ Add</a>`; cells[0] != want {
+			t.Errorf("on %s the other job's Add is %q, want %q", path, cells[0], want)
+		}
+		if want := `<label class="rc none" for="parts-receipt-file" role="button" tabindex="0">+ Add</label>`; cells[1] != want {
+			t.Errorf("on %s the open job's Add is %q, want %q", path, cells[1], want)
 		}
 	}
 }
 
-// addCell is "+ Add" in a job row, with where it leads, or "" for none.
-var addCell = regexp.MustCompile(`<(?:a|label) class="rc none" (?:href="([^"]*)"|for="[^"]*")>\+ Add</(?:a|label)>`)
-
 // fileField is the file field "+ Add" on the open job's row picks with.
 var fileField = regexp.MustCompile(`<input id="parts-receipt-file" class="vh" type="file" name="parts_receipt"`)
 
-// "go run ./cmd/garage -data ./data", as the README has it, gives the app a
-// data folder relative to where it started. Photos are stored there all the
-// same.
+// "go run ./cmd/garage -addr :8080 -data ./data", as the README has it, gives
+// the app a data folder relative to where it started. Photos are stored there
+// all the same.
 func TestPartsReceiptPhotosAreStoredWhenTheDataFolderIsRelative(t *testing.T) {
 	needsVips(t)
 	photos := []apptest.File{
@@ -207,10 +208,7 @@ func TestPartsReceiptPhotosAreStoredWhenTheDataFolderIsRelative(t *testing.T) {
 		sample(t, "receipt.png", "scan.png"),
 	}
 	t.Chdir(t.TempDir())
-	b := apptest.StartIn(t, "data", clock.NewManual(apptest.Start)).Browser()
-	if p := b.SetUp(password, "Main Street Garage"); p.Path != "/vehicles" {
-		t.Fatalf("setup ended on %s", p.Path)
-	}
+	b := setUpApp(t, apptest.StartIn(t, "data", clock.NewManual(apptest.Start)))
 	accordPage := addVehicle(t, b, accord).Path
 	oil := job{date: "2026-11-18", spent: "41.37", charged: "89", services: []string{"Oil change"}}
 	p := b.PostFiles(accordPage+"/jobs", oil.form(), "parts_receipt", photos...)

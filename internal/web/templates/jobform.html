@@ -172,11 +172,12 @@
 
 {{/* The "Parts receipts" cell of a job row: how many the job has, leading
      to them, or "+ Add" on a job with none. On the job whose parts
-     receipts are open above, "+ Add" picks files with their file field. An
+     receipts are open above, "+ Add" picks files with their file field, and
+     works from the keyboard as a button, through partsreceipts.js. An
      archived vehicle's job with none shows nothing. The dot is a
      partsReceiptsCell. */}}
 {{define "partsreceiptscell"}}<td class="rcs nowrap">
   {{- if .Count}}<a class="rc" href="{{.Path}}">{{.Count}} parts receipt{{if ne .Count 1}}s{{end}}</a>
-  {{- else if .Picks}}<label class="rc none" for="parts-receipt-file">+ Add</label>
+  {{- else if .AddPicksFiles}}<label class="rc none" for="parts-receipt-file" role="button" tabindex="0">+ Add</label>
   {{- else if not .Archived}}<a class="rc none" href="{{.Path}}">+ Add</a>{{end -}}
 </td>{{end}}

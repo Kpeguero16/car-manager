@@ -239,10 +239,16 @@ func TestInABrowserFromAnEmptyApp(t *testing.T) {
 // "\r" would send one anyway, which submits the form, so this sends only the
 // key down and up, as chromedp's docs show.
 func pressEnter() chromedp.Action[chromedp.Void] {
+	return pressKey("Enter", "Enter", 13)
+}
+
+// pressKey presses one key in the focused element, down and up, with no
+// character: key and code name it, and keyCode is its key code.
+func pressKey(key, code string, keyCode int64) chromedp.Action[chromedp.Void] {
 	return chromedp.Func(func(ctx context.Context, tg *chromedp.Target) error {
 		for _, typ := range []input.DispatchKeyEventType{input.DispatchKeyEventTypeRawKeyDown, input.DispatchKeyEventTypeKeyUp} {
 			if _, err := cdp.Call(ctx, tg, input.DispatchKeyEvent, input.DispatchKeyEventParams{
-				Type: typ, Key: "Enter", Code: "Enter", WindowsVirtualKeyCode: 13, NativeVirtualKeyCode: 13,
+				Type: typ, Key: key, Code: code, WindowsVirtualKeyCode: keyCode, NativeVirtualKeyCode: keyCode,
 			}); err != nil {
 				return err
 			}
@@ -1096,6 +1102,32 @@ func TestInABrowserAPartsReceiptThatCannotBeReadSaysSo(t *testing.T) {
 	}
 	if got, want := evalString(t, ctx, panelMessages), "Left out scan.png: the app couldn't read it."; got != want {
 		t.Errorf("the page says %q, want %q", got, want)
+	}
+}
+
+// "+ Add" on the open job's row picks files from the keyboard too: it takes
+// the focus, and Enter or Space opens the file chooser, as on a button.
+func TestInABrowserAddOnTheOpenJobsRowPicksFilesFromTheKeyboard(t *testing.T) {
+	ctx, _, _, _ := panelInChrome(t)
+	// The file field counts the clicks that would open the chooser, and
+	// keeps the chooser shut.
+	if err := chromedp.Do(ctx, chromedp.Evaluate[chromedp.Void](`
+		const field = document.querySelector('#parts-receipts input[type="file"]');
+		field.addEventListener("click", (e) => { e.preventDefault(); field.dataset.opened = Number(field.dataset.opened || 0) + 1; });`)); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []struct {
+		name, code string
+		keyCode    int64
+	}{{"Enter", "Enter", 13}, {" ", "Space", 32}} {
+		if err := chromedp.Do(ctx,
+			chromedp.Evaluate[chromedp.Void](`document.querySelector("td.rcs .rc.none").focus()`),
+			pressKey(key.name, key.code, key.keyCode)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := evalString(t, ctx, `document.activeElement.textContent + " | " + (document.querySelector('#parts-receipts input[type="file"]').dataset.opened || "0")`); got != "+ Add | 2" {
+		t.Errorf("after Enter and Space on the open job's Add, the focus and chooser count read %q, want %q", got, "+ Add | 2")
 	}
 }
 
