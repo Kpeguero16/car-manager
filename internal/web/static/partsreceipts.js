@@ -162,6 +162,19 @@
   // chosen before.
   input.addEventListener("change", () => queue([...input.files]));
 
+  // "+ Add" on the row of the job whose parts receipts are open is a label
+  // for the file field. A click on it opens the dialog without help, and
+  // Enter or Space opens it here, as on a button.
+  if (input.id) {
+    for (const add of document.querySelectorAll(`label[for="${input.id}"][role="button"]`)) {
+      add.addEventListener("keydown", (e) => {
+        if (e.key !== "Enter" && e.key !== " ") return;
+        e.preventDefault();
+        input.click();
+      });
+    }
+  }
+
   // A file dropped anywhere on the page joins the form, rather than the
   // browser opening it in place of the app.
   const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes("Files");

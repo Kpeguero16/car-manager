@@ -92,6 +92,12 @@ type partsReceiptsPanel struct {
 // FileField is the panel's field for adding parts receipts.
 func (*partsReceiptsPanel) FileField() fileField { return newFileField("Add parts receipts") }
 
+// takesFilesFor reports whether p is open for the job with the given number
+// and can take files for it. A nil p is no panel, and takes none.
+func (p *partsReceiptsPanel) takesFilesFor(number int64) bool {
+	return p != nil && !p.Archived && p.Job.Number == number
+}
+
 // FileURL is the address of the stored file of the parts receipt with the
 // given ID.
 func (*partsReceiptsPanel) FileURL(id int64) string {
@@ -103,11 +109,14 @@ func partsReceiptURL(id int64) string {
 }
 
 // partsReceiptsCell is the "Parts receipts" cell of a job row: how many the
-// job has, leading to them.
+// job has, leading to them. AddPicksFiles is true when the job's parts
+// receipts are open above, so its "+ Add" picks files there rather than
+// leading to the page already open.
 type partsReceiptsCell struct {
-	Path     string
-	Count    int
-	Archived bool
+	Path          string
+	Count         int
+	Archived      bool
+	AddPicksFiles bool
 }
 
 // partsReceiptsPath is the address of the parts receipts of the job with
@@ -117,21 +126,27 @@ func (sc jobScope) partsReceiptsPath(number int64) string {
 }
 
 // partsReceiptsCell is the "Parts receipts" cell of a job's row on the
-// scope's page. archived is true when the job's vehicle is archived.
-func (sc jobScope) partsReceiptsCell(j records.Job, archived bool) partsReceiptsCell {
-	return partsReceiptsCell{Path: sc.partsReceiptsPath(j.Number), Count: j.PartsReceipts, Archived: archived}
+// scope's page. archived is true when the job's vehicle is archived, and
+// entry is what the page shows above its jobs.
+func (sc jobScope) partsReceiptsCell(j records.Job, archived bool, entry jobEntry) partsReceiptsCell {
+	return partsReceiptsCell{
+		Path:          sc.partsReceiptsPath(j.Number),
+		Count:         j.PartsReceipts,
+		Archived:      archived,
+		AddPicksFiles: entry.PartsReceipts.takesFilesFor(j.Number),
+	}
 }
 
 // PartsReceiptsCell is the "Parts receipts" cell of job j's row on the
 // vehicle's page.
 func (p vehicleJobsPage) PartsReceiptsCell(j records.Job) partsReceiptsCell {
-	return p.scope.partsReceiptsCell(j, p.Vehicle.Archived)
+	return p.scope.partsReceiptsCell(j, p.Vehicle.Archived, p.Entry)
 }
 
 // PartsReceiptsCell is the "Parts receipts" cell of job j's row on "All
 // jobs".
 func (p allJobsPage) PartsReceiptsCell(j records.VehicleJob) partsReceiptsCell {
-	return p.scope.partsReceiptsCell(j.Job, j.Vehicle.Archived)
+	return p.scope.partsReceiptsCell(j.Job, j.Vehicle.Archived, p.Entry)
 }
 
 // partsReceiptRoutes serves the parts receipts of the job at path: on the

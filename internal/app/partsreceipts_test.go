@@ -15,6 +15,7 @@ import (
 
 	"garage/internal/app"
 	"garage/internal/apptest"
+	"garage/internal/clock"
 )
 
 // haveVips reports whether vipsthumbnail is here to convert photos. In CI it
@@ -160,6 +161,61 @@ func TestPartsReceiptsSavedWithAJobAreStoredAsSmallUprightJPEGs(t *testing.T) {
 	// "All jobs" shows the count too.
 	if got := partsReceiptCells(b.Get("/vehicles")); len(got) != 1 || got[0] != "4 parts receipts" {
 		t.Errorf("All jobs shows the job's parts receipts as %q, want 4 parts receipts", got)
+	}
+}
+
+// With a job's parts receipts open, "+ Add" on that job's row picks files for
+// it, rather than leading to the page already open. "+ Add" on another job
+// still opens that job's parts receipts.
+func TestAddOnTheOpenJobsRowPicksFiles(t *testing.T) {
+	b, accordPage := vehicleWithJobs(t)
+	logJob(t, b, accordPage, job{date: "2026-11-18", services: []string{"Oil change"}})
+	logJob(t, b, accordPage, job{date: "2026-11-19", services: []string{"Wipers"}})
+	for _, path := range []string{accordPage + "/jobs/1001/parts-receipts", "/jobs/1001/parts-receipts"} {
+		p := b.Get(path)
+		if !fileField.MatchString(p.Body) {
+			t.Errorf("%s has no file field for the Add on its row to pick with", path)
+		}
+		// The newest job's row is first: job 1002, then job 1001, whose
+		// parts receipts are open.
+		var cells []string
+		for _, m := range partsReceiptCell.FindAllStringSubmatch(p.Body, -1) {
+			cells = append(cells, m[1])
+		}
+		if len(cells) != 2 {
+			t.Fatalf("%s has %d parts receipts cells, want 2", path, len(cells))
+		}
+		other := strings.TrimSuffix(path, "1001/parts-receipts") + "1002/parts-receipts"
+		if want := `<a class="rc none" href="` + other + `">+ Add</a>`; cells[0] != want {
+			t.Errorf("on %s the other job's Add is %q, want %q", path, cells[0], want)
+		}
+		if want := `<label class="rc none" for="parts-receipt-file" role="button" tabindex="0">+ Add</label>`; cells[1] != want {
+			t.Errorf("on %s the open job's Add is %q, want %q", path, cells[1], want)
+		}
+	}
+}
+
+// fileField is the file field "+ Add" on the open job's row picks with.
+var fileField = regexp.MustCompile(`<input id="parts-receipt-file" class="vh" type="file" name="parts_receipt"`)
+
+// "go run ./cmd/garage -addr :8080 -data ./data", as the README has it, gives
+// the app a data folder relative to where it started. Photos are stored there
+// all the same.
+func TestPartsReceiptPhotosAreStoredWhenTheDataFolderIsRelative(t *testing.T) {
+	needsVips(t)
+	photos := []apptest.File{
+		sample(t, "iphone-portrait.heic", "IMG_0011.HEIC"),
+		sample(t, "receipt.png", "scan.png"),
+	}
+	t.Chdir(t.TempDir())
+	b := setUpApp(t, apptest.StartIn(t, "data", clock.NewManual(apptest.Start)))
+	accordPage := addVehicle(t, b, accord).Path
+	oil := job{date: "2026-11-18", spent: "41.37", charged: "89", services: []string{"Oil change"}}
+	p := b.PostFiles(accordPage+"/jobs", oil.form(), "parts_receipt", photos...)
+	p.Shows(t, "Saved job 1001: Oil change.")
+	p.Lacks(t, "Skipped")
+	if files := stored(t, b.App()); len(files) != 2 {
+		t.Errorf("the parts receipts folder holds %q, want both photos", files)
 	}
 }
 

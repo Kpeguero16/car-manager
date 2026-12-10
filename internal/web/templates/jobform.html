@@ -88,7 +88,7 @@
      checks each file with before sending. The server checks again. The
      field has no "accept" list, which would hide a file by its name. */}}
 {{define "partsreceiptfield"}}
-        <label class="btn">+ {{.Label}} <input class="vh" type="file" name="parts_receipt" multiple
+        <label class="btn">+ {{.Label}} <input id="parts-receipt-file" class="vh" type="file" name="parts_receipt" multiple
           data-max-size="{{.MaxSize}}" data-max-chosen="{{.MaxChosen}}" data-heic-brands="{{.HEICBrands}}" data-unsupported="{{.Unsupported}}" data-too-big="{{.TooBig}}" data-too-much="{{.TooMuch}}" data-unreadable="{{.Unreadable}}"></label>
 {{- end}}
 
@@ -171,9 +171,13 @@
 {{define "customerreceiptlink"}}<a class="act" href="{{.}}/customer-receipt">Customer receipt</a>{{end}}
 
 {{/* The "Parts receipts" cell of a job row: how many the job has, leading
-     to them, or "+ Add" on a job with none. An archived vehicle's job with
-     none shows nothing. The dot is a partsReceiptsCell. */}}
+     to them, or "+ Add" on a job with none. On the job whose parts
+     receipts are open above, "+ Add" picks files with their file field, and
+     works from the keyboard as a button, through partsreceipts.js. An
+     archived vehicle's job with none shows nothing. The dot is a
+     partsReceiptsCell. */}}
 {{define "partsreceiptscell"}}<td class="rcs nowrap">
   {{- if .Count}}<a class="rc" href="{{.Path}}">{{.Count}} parts receipt{{if ne .Count 1}}s{{end}}</a>
+  {{- else if .AddPicksFiles}}<label class="rc none" for="parts-receipt-file" role="button" tabindex="0">+ Add</label>
   {{- else if not .Archived}}<a class="rc none" href="{{.Path}}">+ Add</a>{{end -}}
 </td>{{end}}
