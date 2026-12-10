@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"garage/internal/records"
+	"garage/internal/reminders"
 )
 
 // vehicleScreens are the five screens of the "Vehicles & jobs" tab. Each has
@@ -72,7 +73,7 @@ type vehicleList struct {
 	AllOn bool
 	On    int64
 	// Due is what each vehicle is due for, by vehicle ID.
-	Due map[int64][]records.Due
+	Due map[int64][]reminders.Due
 }
 
 // vehicleList loads the vehicle list with picked's row on, or with the "All
@@ -90,7 +91,7 @@ func (s *Server) vehicleList(w http.ResponseWriter, r *http.Request, picked reco
 		s.fail(w, r, err)
 		return vehicleList{}, false
 	}
-	due, err := s.records.Due(r.Context(), s.clock.Now())
+	due, err := s.due(r.Context())
 	if err != nil {
 		s.fail(w, r, err)
 		return vehicleList{}, false
