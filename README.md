@@ -2,11 +2,17 @@
 
 # Garage manager
 
-A small, self-hosted app for one mechanic who works on customers' cars. He logs each job, sees what he spent against what he charged, and prints a car's service history.
+A small, self-hosted app for one mechanic who works on customers' vehicles. He logs each job, sees what he spent against what he charged, and prints a vehicle's service history.
 
-The app is packaged for an OpenMediaVault NAS. See the [install guide](docs/install.md) for setup, updates and backups. The [clickable prototype](https://khalilpeguero.me/garage-manager/) shows the original design.
+Version 1.0.0 is out. It runs in Docker on a NAS and opens in a browser on his home network.
 
-![The job form above a car's service history](docs/screenshots/cars-and-jobs.png)
+- [Install guide](docs/install.md), for OpenMediaVault: install, reach it over Tailscale, update, restore, reset the password, back it up.
+- [Release v1.0.0](https://github.com/Kpeguero16/garage-manager/releases/tag/v1.0.0)
+- Image: `ghcr.io/kpeguero16/garage-manager`, tagged with each version and `latest`.
+
+![A vehicle's page, with two services typed on the job form and the vehicle's jobs under it](docs/screenshots/vehicles-and-jobs.png)
+
+The screenshots use made-up customers and data.
 
 ## Why this exists
 
@@ -21,46 +27,64 @@ He also asked for a screen he can use without training. He called the interface 
 
 ## What it does
 
-### Cars & jobs
+The app has five tabs: Vehicles & jobs, Money, Prices, Export and Settings. [GLOSSARY.md](GLOSSARY.md) defines the words it uses.
 
-The cars sit in a list on the left, grouped by customer. Picking a car shows the form for adding a job and, under it, every job done on that car. "All jobs" at the top of the list shows every job on every car, grouped by month with totals.
+### Vehicles & jobs
 
-A job is a date, the services done, the odometer reading, what he spent on parts, what he charged and an optional note. He logs jobs at a computer after the work is done. The date stays filled in after each save, which helps when he enters several jobs in a row. Until the end of that day, every job form starts on the date he last saved with, so a day of past jobs on several vehicles needs the date set once.
+His vehicles sit in a list on the left, grouped by customer, with a search box above them. Picking a vehicle shows its customer, plate, latest odometer and totals, a form for adding a job and, under it, every job on that vehicle, newest first.
 
-A vehicle needs a make, model and customer. Year, plate and VIN are optional. There is no separate customer page.
+A job is a date, the services done, the odometer reading, what he spent on parts, what he charged and an optional note. He types part of a service's name and presses Enter, and the amounts fill in from his price list. Several services add up, and an amount he types himself stays as he typed it. He logs jobs at a computer after the work is done. Until the end of that day, every job form starts on the date he last saved with, so a day of past jobs on several vehicles needs the date set once.
+
+A vehicle needs a make, model and customer. Year, plate and VIN are optional. There is no separate customer page. He can edit or delete a job and edit a vehicle. He can archive a vehicle he no longer expects to see: it leaves the list and never shows as due, its jobs still count in Money, and he can bring it back. He can delete a vehicle only while it has no jobs.
+
+"All jobs" at the top of the list shows every job on every vehicle, grouped by month with totals, with a filter and a job form that asks for the vehicle.
+
+![All jobs, grouped by month, with the job form and filter above them](docs/screenshots/all-jobs.png)
+
+### Parts receipts
+
+He can attach photos or PDFs of what he paid for parts, either while logging a job or later. He picks them with a button or drags them onto the page. Each job row shows how many parts receipts it has, and opening them shows each one, full size on a click, with a way to remove it.
+
+The app takes JPEG, PNG, HEIC and PDF files up to 25 MB each, and checks the type by the file's content, not its name. A photo is stored as a JPEG of at most 2000 pixels on its long side, turned upright. A PDF is kept as uploaded, with a picture of each of its first 20 pages for printing.
+
+![A job's parts receipts, two photos of a parts store receipt](docs/screenshots/parts-receipts.png)
 
 ### Prices
 
-![The price list](docs/screenshots/prices.png)
+Each service has a name, the price he charges, what the parts usually cost, and an optional reminder in months. The list starts empty. Typing a new service on a job adds it to the list. When it is the only service on that job it takes the job's amounts, and on a job with several services it starts at zero. Changing a service's amounts leaves saved jobs alone, and renaming it renames it everywhere. A service he removes stays on the old jobs that have it.
 
-Each service has a name, the price he charges, what the parts usually cost, and an optional reminder in months. Picking a service on a job fills in both amounts, and several services add up. He can change either amount for that job, and the form keeps what he typed.
+![The price list, with what he charges, what parts usually cost, a reminder and the profit on each service](docs/screenshots/prices.png)
 
-In the real app the list starts empty. Typing a new service on a job and pressing Enter adds it to the list. When it is the only service on that job, it takes the job's amounts. On a job with several services it starts at zero.
+### Reminders
 
-A service with a reminder marks a car as due once that many months have passed since it was last done. Reminders go by time, not mileage.
+A service with a reminder marks a vehicle as due once that many months have passed since the vehicle last had it. Due vehicles are marked in the list, the first tab shows how many there are, and a due vehicle's heading names the service and how long ago he did it. Logging the service again clears it. Reminders go by time, not mileage.
 
 ### Money
 
-![Charged, spent and profit, by month and by vehicle](docs/screenshots/money.png)
+Money shows charged, spent on parts and profit for one calendar year, with a bar for each month and a table by vehicle. A picker switches to other years and to "All time". "Spent" means parts only, and the app doesn't track hours. Amounts keep their cents, and spent and charged include any sales tax.
 
-Charged, spent on parts and profit, as totals, by month and by vehicle. "Spent" means parts only. The app doesn't track hours.
+![Money for 2026: the three totals, a chart by month and a table by vehicle](docs/screenshots/money.png)
 
-### Export
+### Printouts
 
-![A car's service history, with no money on it](docs/screenshots/export-service-history.png)
+He picks a vehicle on the Export tab, or presses Export on its page, and prints one of two documents or saves it as a PDF:
 
-He picks a car and prints one of two documents, or saves it as a PDF:
+- **Service history** is for the vehicle's customer or a buyer. It lists the date, odometer and work done for each job, with no money on it.
+- **My records** is for him only. It adds what he spent, what he charged and the profit, and by default ends with his parts receipts.
 
-- **Service history** is for the car's owner or a buyer. It lists the date, odometer and work done for each visit, with no money on it.
-- **My records** is for him only. It adds what he spent, what he charged and the profit, and can include his parts receipts.
+![A vehicle's service history on the Export tab, with no money on it](docs/screenshots/export-service-history.png)
 
-Each job also has a **customer receipt**. It shows his name, the date, the car, the work done and the amount he charged, printed as "Total paid".
+Each job also has a **customer receipt**. It shows the name on printouts, the job's number and date, the vehicle, the work done and the amount he charged as "Total paid".
 
 ![A customer receipt for one job](docs/screenshots/customer-receipt.png)
 
-He can attach **parts receipts** to a job, as photos or PDFs of what he paid for parts. They show on the job in Cars & jobs, and My records is the only printout that can include them.
+The service history and the customer receipt never show what he spent or his profit. Every printout prints in black on white, whatever the screen's colors.
 
-The service history and the customer receipt leave out the spent and profit amounts. Both print the job's note as he typed it.
+### Settings and backups
+
+Settings holds the name on printouts, the password and the backups, and shows the app's version. Changing the password signs out every other browser.
+
+The app writes a safe copy of its database every night at 3:00 and whenever he presses "Back up now", and keeps the newest 30. "Download backup" gives him one zip with a fresh safe copy and every parts receipt, to keep off the NAS. The install guide has the steps to [restore a safe copy](docs/install.md#restore-a-safe-copy) and says [what to include in a NAS backup](docs/install.md#include-the-app-in-your-nas-backup).
 
 ## What it leaves out
 
@@ -75,51 +99,34 @@ These are left out on purpose, so there is less to learn:
 - Hours and labor tracking
 - A phone layout
 
-## The prototype
+## Install
 
-The prototype is one HTML file on the `gh-pages` branch, served at the link above. Its data is made up and lives in the browser's memory, so it resets on reload and nothing is uploaded. It opens with sample cars, jobs and prices, and "First run, no data" at the bottom shows it empty. Its "today" is fixed at November 21, 2026, so the due badges don't move with the real date. It is built for a computer screen.
+The [install guide](docs/install.md) walks through OpenMediaVault's screens. In short, the app needs:
 
-It exists to settle the design. The real app will be built separately, not grown from this file.
+- A 64-bit x86 (AMD64) Linux machine with Docker and Docker Compose.
+- A data folder on that machine's own disk, not a network share, because SQLite's file locking can be unreliable there.
+- [compose.yaml](compose.yaml), with `GARAGE_DATA_DIR` set to that folder and `TZ` set to his time zone.
 
-## Plan for the real app
+It serves plain HTTP on port 8080 and is never put on the public internet. He reaches it from computers on his home network, and from elsewhere [through Tailscale](docs/install.md#reach-the-app-over-tailscale). The first visit shows a setup page that asks for a password and the name to use on printouts.
 
-Where it runs:
+To [update](docs/install.md#update), pull the new image and start the app again. If the new version changes how records are stored, the app makes a safe copy before it upgrades them. A forgotten password is [reset from the NAS](docs/install.md#reset-the-password).
 
-- It is hosted locally on his NAS, a Linux machine that can run Docker. The NAS has a 64-bit x86 processor (AMD64).
-- He reaches it from computers on his home network, and from elsewhere through Tailscale. It serves plain HTTP and is never put on the public internet.
-- It sits behind a single login, one password that he chooses on first run.
-- He installs and updates it himself from a written guide.
+## How it's built
 
-How it is built:
+- One Go program runs in one Docker container. The server renders every page, with a little hand-written JavaScript and no framework. [docs/adr/](docs/adr/) records the decisions behind that.
+- Records live in a SQLite database, opened with a pure-Go driver. Parts receipt files sit in a folder beside it, and safe copies in another.
+- `vipsthumbnail` converts photos, and `pdftoppm` and `pdfinfo` read PDFs. The image installs them from Debian 13.
+- One password guards the app, stored as a slow salted hash. A browser stays signed in for 30 days, and the app slows down wrong guesses.
+- Apart from "Download backup", its data stays on the NAS. The app never contacts the internet.
+- The pages follow the computer's light or dark setting.
 
-- It is written in Go. The server renders the pages, with a little hand-written JavaScript and no framework.
-- It keeps its records in a SQLite database and the parts receipt files in a folder beside it.
-- The database file sits on the NAS's own disk, through a Docker bind mount. It does not go on a network share, because file locking can be unreliable there.
-- When he attaches a JPEG, PNG or HEIC photo, the app turns it into a JPEG of at most 2000 pixels on its long side and does not keep the original. When he attaches a PDF, the app keeps it and also makes a picture of each page, so My records can print its first 20 pages.
-
-Backups:
-
-- The app writes a safe copy of the database beside the receipts folder, using SQLite's backup feature. It does this every night and whenever he presses a backup button, and it keeps the newest 30 copies. Restoring a copy is a written procedure in the guide. A backup of the NAS should take that copy and the receipts folder, not the live database file. Copying the live file while the app is writing can produce a broken copy.
-- A second button, "Download backup", downloads one zip file with the database copy and every parts receipt, so he can keep a copy away from the NAS.
-- Apart from that download, its data stays on the NAS. The app never contacts the internet.
-
-What it changes from the prototype:
-
-- It says "vehicle" everywhere. The prototype mixes "car" and "vehicle".
-- He can edit or delete a job, and edit a vehicle. The app keeps no history of changes.
-- He can archive a vehicle he no longer expects to see. It leaves the list and never shows as due, its jobs still count in Money, and he can bring it back. He can delete a vehicle only while it has no jobs.
-- He can remove a service from the price list. A service that no job uses is deleted. A service that old jobs use is hidden, and those jobs keep it.
-- Amounts keep their cents and always show two decimals. Spent and charged include any sales tax, and the app has no tax line.
-- Money shows one calendar year at a time, with a picker for earlier years and for "All time".
-- A Settings tab holds the name on the printouts, the password and the backup buttons.
-
-[GLOSSARY.md](GLOSSARY.md) defines the words the app uses. [docs/adr/](docs/adr/) records the decisions that are hard to undo.
+[Issue #7](https://github.com/Kpeguero16/garage-manager/issues/7) is the full spec for version 1.
 
 ## Working on the code
 
-To run the tests outside Docker, install Go, libvips, Poppler and Google Chrome or Chromium. On Debian and Ubuntu the conversion packages are `libvips-tools` and `poppler-utils`. Homebrew calls them `vips` and `poppler`.
+To run the app or its tests outside Docker, install Go, libvips, Poppler and Google Chrome or Chromium. On Debian and Ubuntu the conversion packages are `libvips-tools` and `poppler-utils`. Homebrew calls them `vips` and `poppler`.
 
-Run the app, with its database in `./data`:
+Run the app, with its data in `./data`, and open http://localhost:8080:
 
 ```sh
 go run ./cmd/garage -addr :8080 -data ./data
@@ -131,7 +138,7 @@ Settings shows the version as "dev" unless the build sets it:
 go build -ldflags "-X main.version=1.0.0" ./cmd/garage
 ```
 
-Remove a forgotten password and sign out every browser. The app can keep running, and the next visit shows the setup screen with the name on printouts filled in:
+Remove a forgotten password and sign out every browser. The app can keep running, and the next visit shows the setup page with the name on printouts filled in:
 
 ```sh
 go run ./cmd/garage reset-password -data ./data
@@ -143,8 +150,10 @@ Run every test:
 go test ./...
 ```
 
-Tests start the whole app on an empty temporary folder and set its clock. Most send HTTP requests and read the pages that come back. One drives headless Chrome through setup, sign-out, sign-in, adding vehicles, the search box, the job form, attaching a parts receipt, the form and filter on "All jobs", and editing a job. Another checks the "show archived" switch. They skip when Chrome is missing, except in CI, where they fail. The parts receipt tests upload the sample files in `internal/app/testdata/parts-receipts`. Without `vipsthumbnail` they skip, and the browser test leaves out its check of the saved photos, except in CI, where both fail.
+Tests start the whole app on an empty temporary folder and set its clock. Most send HTTP requests and read the pages that come back. The rest drive headless Chrome through what only a browser can show: the job form, the filters, dragging in parts receipts, and that each printout prints. Those skip when Chrome is missing, except in CI, where they fail. The parts receipt tests upload the sample files in `internal/app/testdata/parts-receipts`, and skip without `vipsthumbnail`, again except in CI.
 
-On every pull request, GitHub Actions runs both Go test seams, formatting, `go vet` and the gocritic import-shadowing check in the Dockerfile's `test` stage. That stage adds Go and Chromium to the same Debian 13 layer that supplies libvips and Poppler to the released image.
+[CODING_STANDARDS.md](CODING_STANDARDS.md) has the rules for code in this repo. On every pull request, GitHub Actions runs the tests, formatting, `go vet` and the gocritic import-shadowing check in the Dockerfile's `test` stage, which uses the same Debian 13 base as the released image.
 
-The maintainer chooses when to push the first version tag. A tag in the form `v1.2.3` publishes a Linux AMD64 image to `ghcr.io/kpeguero16/garage-manager` under that tag and `latest`. The tagged version appears in Settings. After the first publish, the maintainer needs to make the package public so the NAS can pull it without a GitHub login.
+## Releasing
+
+Pushing a tag in the form `v1.2.3` publishes a Linux AMD64 image to `ghcr.io/kpeguero16/garage-manager` under that tag and `latest`. The tagged version appears in Settings. The package is public, so the NAS pulls it without a GitHub login.
