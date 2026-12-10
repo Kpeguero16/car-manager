@@ -141,10 +141,10 @@ func (b *Browser) PostFrom(origin, path string, form url.Values) Page {
 	return b.do(req)
 }
 
-// PostFromGoroutine submits a form to path as Post does, from a goroutine
-// the test started. Only the test's own goroutine may stop the test, so it
-// returns an error where Post would stop it.
-func (b *Browser) PostFromGoroutine(path string, form url.Values) (Page, error) {
+// TryPost submits a form to path as Post does, but returns an error where
+// Post would stop the test. A goroutine the test starts uses it, since only
+// the test's own goroutine may stop the test.
+func (b *Browser) TryPost(path string, form url.Values) (Page, error) {
 	req, err := b.formRequest(b.app.URL, path, form)
 	if err != nil {
 		return Page{}, err

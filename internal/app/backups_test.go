@@ -168,72 +168,86 @@ func TestDownloadBackupIncludesFreshRecordsAndTheWholePartsReceiptsFolder(t *tes
 	showRestoredVehicle(t, snapshot, vehicle.Path)
 }
 
-// A download made while another browser removes parts receipts holds every
-// file its records name. A parts receipt's file is stored before its row is
-// saved, so attaching one can't put a row without its file in a download.
-// Removing one can: a download that copied the database just before the row
-// went could reach the folder after the file went. So in each round the
-// other browser removes a job's parts receipts one at a time and then deletes
-// the job with its last one, while this browser downloads. Whether a
-// download lands between a row and its file depends on timing, so a broken
-// app can pass this test, but a working one never fails it.
-func TestADownloadTakenWhilePartsReceiptsAreRemovedHasEveryFileItsRecordsName(t *testing.T) {
+// A download made while another browser removes parts receipts or deletes
+// jobs holds every file its records name. A parts receipt's file is stored
+// before its row is saved, so attaching one can't put a row without its file
+// in a download. Removing one or deleting its job can: a download that
+// copied the database just before a row went could reach the folder after
+// the file went. So in each round the other browser makes one kind of change
+// over and over while this browser downloads. Whether a download lands
+// between a row and its file depends on timing, so a broken app can pass
+// this test, but a working one never fails it.
+func TestADownloadTakenWhilePartsReceiptsAreRemovedOrJobsDeletedHasEveryFileItsRecordsName(t *testing.T) {
 	needsVips(t)
 	b, accordPage := vehicleWithJobs(t)
 	oil := job{date: "2026-11-18", services: []string{"Oil change"}}
 	photo := func(name string) apptest.File { return sample(t, "wide.jpg", name) }
-
-	// This parts receipt stays, so every download has one to open.
-	if p := b.PostFiles(accordPage+"/jobs", oil.form(), "parts_receipt", photo("kept.jpg")); p.Status != http.StatusOK || p.Path != accordPage {
-		t.Fatalf("saving a job with a parts receipt ended on %s with status %d", p.Path, p.Status)
-	}
-	other := b.Copy()
-	for round := range 5 {
-		// A job with parts receipts sent with the job form and one added
-		// from its panel.
-		sent := make([]apptest.File, 6)
-		for i := range sent {
-			sent[i] = photo(fmt.Sprintf("round %d scan %d.jpg", round, i+1))
-		}
-		p := b.PostFiles(accordPage+"/jobs", oil.form(), "parts_receipt", sent...)
+	// saveJob saves a job with parts receipts sent with the job form and
+	// returns its number.
+	saveJob := func(files ...apptest.File) string {
+		t.Helper()
+		p := b.PostFiles(accordPage+"/jobs", oil.form(), "parts_receipt", files...)
 		saved := savedJob.FindStringSubmatch(p.Body)
 		if p.Status != http.StatusOK || p.Path != accordPage || saved == nil {
-			t.Fatalf("round %d: saving the job ended on %s with status %d", round, p.Path, p.Status)
+			t.Fatalf("saving a job with parts receipts ended on %s with status %d", p.Path, p.Status)
 		}
-		number := saved[1]
-		panel := accordPage + "/jobs/" + number + "/parts-receipts"
-		p = b.PostFiles(panel, nil, "parts_receipt", photo(fmt.Sprintf("round %d panel.jpg", round)))
-		pictures := slices.Sorted(maps.Values(photos(t, p)))
-		if p.Status != http.StatusOK || p.Path != panel || len(pictures) != len(sent)+1 {
-			t.Fatalf("round %d: adding a parts receipt ended on %s with status %d and %d parts receipts, want %d", round, p.Path, p.Status, len(pictures), len(sent)+1)
+		return saved[1]
+	}
+
+	// This parts receipt stays, so every download has one to open.
+	saveJob(photo("kept.jpg"))
+	other := b.Copy()
+	// A change is a form the other browser sends, and the page it ends on.
+	type change struct{ path, endsOn string }
+	for round := range 8 {
+		var changes []change
+		if round%2 == 0 {
+			// Remove each parts receipt of a job, some sent with the job
+			// form and one added from its panel.
+			sent := make([]apptest.File, 6)
+			for i := range sent {
+				sent[i] = photo(fmt.Sprintf("round %d scan %d.jpg", round, i+1))
+			}
+			panel := accordPage + "/jobs/" + saveJob(sent...) + "/parts-receipts"
+			p := b.PostFiles(panel, nil, "parts_receipt", photo(fmt.Sprintf("round %d panel.jpg", round)))
+			pictures := slices.Sorted(maps.Values(photos(t, p)))
+			if p.Status != http.StatusOK || p.Path != panel || len(pictures) != len(sent)+1 {
+				t.Fatalf("round %d: adding a parts receipt ended on %s with status %d and %d parts receipts, want %d", round, p.Path, p.Status, len(pictures), len(sent)+1)
+			}
+			for _, picture := range pictures {
+				changes = append(changes, change{panel + "/" + strings.TrimPrefix(picture, "/parts-receipts/") + "/remove", panel})
+			}
+		} else {
+			// Delete jobs that each have a parts receipt. A removal waits
+			// for a download, and a deletion after it would wait too, so
+			// the two don't mix in one round.
+			for i := range 6 {
+				number := saveJob(photo(fmt.Sprintf("round %d job %d.jpg", round, i+1)))
+				changes = append(changes, change{accordPage + "/jobs/" + number + "/delete", accordPage})
+			}
 		}
 
-		removing, done := make(chan struct{}), make(chan struct{})
+		started, done := make(chan struct{}), make(chan struct{})
 		var problem string
 		go func() {
 			defer close(done)
-			for i, picture := range pictures[:len(pictures)-1] {
-				id := strings.TrimPrefix(picture, "/parts-receipts/")
-				p, err := other.PostFromGoroutine(panel+"/"+id+"/remove", nil)
-				if err != nil || p.Status != http.StatusOK || p.Path != panel {
-					problem = fmt.Sprintf("removing parts receipt %s ended on %q with status %d (%v)", id, p.Path, p.Status, err)
+			for i, c := range changes {
+				got, err := other.TryPost(c.path, nil)
+				if err != nil || got.Status != http.StatusOK || got.Path != c.endsOn {
+					problem = fmt.Sprintf("%s ended on %q with status %d (%v)", c.path, got.Path, got.Status, err)
 					return
 				}
 				if i == 0 {
-					close(removing)
+					close(started)
 				}
 			}
-			p, err := other.PostFromGoroutine(accordPage+"/jobs/"+number+"/delete", nil)
-			if err != nil || p.Status != http.StatusOK || p.Path != accordPage {
-				problem = fmt.Sprintf("deleting job %s ended on %q with status %d (%v)", number, p.Path, p.Status, err)
-			}
 		}()
-		// Download once the first one is removed, while the rest go.
+		// Download once the first change is made, while the rest go on.
 		select {
-		case <-removing:
+		case <-started:
 		case <-done:
 		}
-		p = b.Post("/settings/backup/download", nil)
+		p := b.Post("/settings/backup/download", nil)
 		<-done
 		if problem != "" {
 			t.Fatalf("round %d: %s", round, problem)
