@@ -157,7 +157,3 @@ Tests start the whole app on an empty temporary folder and set its clock. Most s
 ## Releasing
 
 Pushing a tag in the form `v1.2.3` publishes a Linux AMD64 image to `ghcr.io/kpeguero16/garage-manager` under that tag and `latest`. The tagged version appears in Settings. The package is public, so the NAS pulls it without a GitHub login.
-
-## The prototype
-
-A [clickable prototype](https://khalilpeguero.me/garage-manager/) settled the design before the app was built. It is one HTML file on the `gh-pages` branch, with made-up data that lives in the browser and resets on reload. The app follows its layout, says "vehicle" where the prototype mixes "car" and "vehicle", and adds editing, archiving, parts receipts, Settings and backups.
