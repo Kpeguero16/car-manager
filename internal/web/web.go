@@ -17,6 +17,7 @@ import (
 	"garage/internal/backups"
 	"garage/internal/clock"
 	"garage/internal/records"
+	"garage/internal/reminders"
 	"garage/internal/signin"
 )
 
@@ -277,10 +278,20 @@ type shellPage struct {
 	DueCount int
 }
 
+// due returns what each vehicle is due for today, by vehicle ID, as
+// reminders.DueOn says.
+func (s *Server) due(ctx context.Context) (map[int64][]reminders.Due, error) {
+	last, err := s.records.LastHad(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return reminders.DueOn(last, s.clock.Now()), nil
+}
+
 // tabShell is the top bar with the tab at path on. It reads how many
 // vehicles are due.
 func (s *Server) tabShell(ctx context.Context, path string) (shellPage, error) {
-	due, err := s.records.Due(ctx, s.clock.Now())
+	due, err := s.due(ctx)
 	if err != nil {
 		return shellPage{}, err
 	}

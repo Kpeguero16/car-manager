@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"garage/internal/money"
 	"garage/internal/records"
 )
 
@@ -26,7 +27,7 @@ func (s *Server) addMoney() error {
 
 type moneyPage struct {
 	shellPage
-	records.Money
+	money.Money
 	// Period is the period the page shows, and Picker lists each period it
 	// can show.
 	Period period
@@ -97,15 +98,15 @@ type bar struct{ Y, Height int }
 // each year with a job, oldest first. The chart runs from the earliest of them
 // through the later of thisYear and the latest, with an empty span for a year
 // that has no job.
-func yearSpans(spans []records.Span, thisYear int) []records.Span {
+func yearSpans(spans []money.Span, thisYear int) []money.Span {
 	if len(spans) == 0 {
 		return nil
 	}
 	first, last := spans[0].Start.Year(), max(thisYear, spans[len(spans)-1].Start.Year())
-	laid := make([]records.Span, 0, last-first+1)
+	laid := make([]money.Span, 0, last-first+1)
 	for y := first; y <= last; y++ {
-		span := records.Span{Start: time.Date(y, time.January, 1, 0, 0, 0, 0, time.UTC)}
-		if i := slices.IndexFunc(spans, func(s records.Span) bool { return s.Start.Year() == y }); i >= 0 {
+		span := money.Span{Start: time.Date(y, time.January, 1, 0, 0, 0, 0, time.UTC)}
+		if i := slices.IndexFunc(spans, func(s money.Span) bool { return s.Start.Year() == y }); i >= 0 {
 			span = spans[i]
 		}
 		laid = append(laid, span)
@@ -116,7 +117,7 @@ func yearSpans(spans []records.Span, thisYear int) []records.Span {
 // drawChart draws a pair of bars for each span, scaled to the largest amount
 // on the chart. labelLayout is the time layout of the text under a pair, and
 // nameLayout the time layout of the month or year in its name.
-func drawChart(spans []records.Span, labelLayout, nameLayout string) []barPair {
+func drawChart(spans []money.Span, labelLayout, nameLayout string) []barPair {
 	var top records.Cents
 	for _, sp := range spans {
 		top = max(top, sp.Charged, sp.Spent)
@@ -151,24 +152,24 @@ func (s *Server) moneyPage(w http.ResponseWriter, r *http.Request) {
 		q = strconv.Itoa(thisYear)
 	}
 	year, isYear := parseYear(q)
-	var spans []records.Span
-	var err error
-	switch {
-	case q == "all":
-		page.Period = allTime
-		page.Money, err = s.records.MoneyAllTime(r.Context())
-		spans = yearSpans(page.Spans, thisYear)
-	case isYear:
-		page.Period = yearPeriod(year)
-		page.Money, err = s.records.MoneyIn(r.Context(), year)
-		spans = page.Spans
-	default:
+	if q != "all" && !isYear {
 		http.NotFound(w, r)
 		return
 	}
+	months, err := s.records.MonthTotals(r.Context())
 	if err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	var spans []money.Span
+	if isYear {
+		page.Period = yearPeriod(year)
+		page.Money = money.InYear(months, year)
+		spans = page.Spans
+	} else {
+		page.Period = allTime
+		page.Money = money.AllTime(months)
+		spans = yearSpans(page.Spans, thisYear)
 	}
 	// The picker lists this year and every year that has a job, newest first,
 	// then all time.

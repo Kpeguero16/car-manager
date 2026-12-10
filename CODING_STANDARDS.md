@@ -8,6 +8,7 @@ Each module in the spec's "Modules" section is its own package, and code that ne
 
 - `records` is the only code that talks to SQLite. Its operations use the glossary's words, such as adding a vehicle, and it checks a record before saving it.
 - `records` also keeps each parts receipt's row and its files in step, using `partsreceipts` for the files. Other code attaches, removes and opens parts receipts through `records`.
+- `reminders` applies the reminder rule and `money` adds up the totals. Each computes from rows `records` reads in one query (`LastHad` and `MonthTotals`) and never opens the database. `reminders` takes today's date from its caller, which gets it from `clock`.
 - `web` holds the handlers, templates and static files. `app` and `cmd/garage` pass its handler to the server and handle no requests themselves.
 - `signin` owns the password, sessions, first-run setup, the slowdown after wrong guesses and the name on printouts.
 - `clock` is the one source of the current time. Code that needs the time takes a clock, so a test can control it.
