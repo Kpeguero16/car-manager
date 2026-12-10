@@ -4,7 +4,7 @@
 
 A small, self-hosted app for one mechanic who works on customers' cars. He logs each job, sees what he spent against what he charged, and prints a car's service history.
 
-The app is packaged for an OpenMediaVault NAS. See the [install guide](docs/install.md) for setup, updates and backups. The [clickable prototype](https://khalilpeguero.me/car-manager/) shows the original design.
+The app is packaged for an OpenMediaVault NAS. See the [install guide](docs/install.md) for setup, updates and backups. The [clickable prototype](https://khalilpeguero.me/garage-manager/) shows the original design.
 
 ![The job form above a car's service history](docs/screenshots/cars-and-jobs.png)
 
@@ -147,4 +147,4 @@ Tests start the whole app on an empty temporary folder and set its clock. Most s
 
 On every pull request, GitHub Actions runs both Go test seams, formatting, `go vet` and the gocritic import-shadowing check in the Dockerfile's `test` stage. That stage adds Go and Chromium to the same Debian 13 layer that supplies libvips and Poppler to the released image.
 
-The maintainer chooses when to push the first version tag. A tag in the form `v1.2.3` publishes a Linux AMD64 image to `ghcr.io/kpeguero16/car-manager` under that tag and `latest`. The tagged version appears in Settings. After the first publish, the maintainer needs to make the package public so the NAS can pull it without a GitHub login.
+The maintainer chooses when to push the first version tag. A tag in the form `v1.2.3` publishes a Linux AMD64 image to `ghcr.io/kpeguero16/garage-manager` under that tag and `latest`. The tagged version appears in Settings. After the first publish, the maintainer needs to make the package public so the NAS can pull it without a GitHub login.

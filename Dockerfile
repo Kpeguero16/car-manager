@@ -28,7 +28,7 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags "-X main.version=${VERSION}" -o /g
 
 FROM conversion-tools AS runtime
 ARG VERSION=dev
-LABEL org.opencontainers.image.source="https://github.com/Kpeguero16/car-manager" \
+LABEL org.opencontainers.image.source="https://github.com/Kpeguero16/garage-manager" \
       org.opencontainers.image.version="${VERSION}"
 COPY --from=build /garage /usr/local/bin/garage
 RUN install -d -m 0700 -o 10001 -g 10001 /data

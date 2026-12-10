@@ -29,5 +29,5 @@ jobs:
           push: true
           build-args: VERSION=${{ github.ref_name }}
           tags: |
-            ghcr.io/kpeguero16/car-manager:${{ github.ref_name }}
-            ghcr.io/kpeguero16/car-manager:latest
+            ghcr.io/kpeguero16/garage-manager:${{ github.ref_name }}
+            ghcr.io/kpeguero16/garage-manager:latest
