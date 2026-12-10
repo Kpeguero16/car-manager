@@ -3,9 +3,13 @@ package app_test
 import (
 	"archive/zip"
 	"encoding/binary"
+	"fmt"
 	"io"
+	"maps"
+	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -162,6 +166,153 @@ func TestDownloadBackupIncludesFreshRecordsAndTheWholePartsReceiptsFolder(t *tes
 		t.Fatal(err)
 	}
 	showRestoredVehicle(t, snapshot, vehicle.Path)
+}
+
+// A download made while another browser removes parts receipts or deletes
+// jobs holds every file its records name. A parts receipt's file is stored
+// before its row is saved, so attaching one can't put a row without its file
+// in a download. Removing one or deleting its job can: a download that
+// copied the database just before a row went could reach the folder after
+// the file went. So in each round the other browser makes one kind of change
+// over and over while this browser downloads. Whether a download lands
+// between a row and its file depends on timing, so a broken app can pass
+// this test, but a working one never fails it.
+func TestADownloadTakenWhilePartsReceiptsAreRemovedOrJobsDeletedHasEveryFileItsRecordsName(t *testing.T) {
+	needsVips(t)
+	b, accordPage := vehicleWithJobs(t)
+	oil := job{date: "2026-11-18", services: []string{"Oil change"}}
+	photo := func(name string) apptest.File { return sample(t, "wide.jpg", name) }
+	// saveJob saves a job with parts receipts sent with the job form and
+	// returns its number.
+	saveJob := func(files ...apptest.File) string {
+		t.Helper()
+		p := b.PostFiles(accordPage+"/jobs", oil.form(), "parts_receipt", files...)
+		saved := savedJob.FindStringSubmatch(p.Body)
+		if p.Status != http.StatusOK || p.Path != accordPage || saved == nil {
+			t.Fatalf("saving a job with parts receipts ended on %s with status %d", p.Path, p.Status)
+		}
+		return saved[1]
+	}
+
+	// This parts receipt stays, so every download has one to open.
+	saveJob(photo("kept.jpg"))
+	other := b.Copy()
+	// A change is a form the other browser sends, and the page it ends on.
+	type change struct{ path, endsOn string }
+	for round := range 8 {
+		var changes []change
+		if round%2 == 0 {
+			// Remove each parts receipt of a job, some sent with the job
+			// form and one added from its panel.
+			sent := make([]apptest.File, 6)
+			for i := range sent {
+				sent[i] = photo(fmt.Sprintf("round %d scan %d.jpg", round, i+1))
+			}
+			panel := accordPage + "/jobs/" + saveJob(sent...) + "/parts-receipts"
+			p := b.PostFiles(panel, nil, "parts_receipt", photo(fmt.Sprintf("round %d panel.jpg", round)))
+			pictures := slices.Sorted(maps.Values(photos(t, p)))
+			if p.Status != http.StatusOK || p.Path != panel || len(pictures) != len(sent)+1 {
+				t.Fatalf("round %d: adding a parts receipt ended on %s with status %d and %d parts receipts, want %d", round, p.Path, p.Status, len(pictures), len(sent)+1)
+			}
+			for _, picture := range pictures {
+				changes = append(changes, change{panel + "/" + strings.TrimPrefix(picture, "/parts-receipts/") + "/remove", panel})
+			}
+		} else {
+			// Delete jobs that each have a parts receipt. A removal waits
+			// for a download, and a deletion after it would wait too, so
+			// the two don't mix in one round.
+			for i := range 6 {
+				number := saveJob(photo(fmt.Sprintf("round %d job %d.jpg", round, i+1)))
+				changes = append(changes, change{accordPage + "/jobs/" + number + "/delete", accordPage})
+			}
+		}
+
+		started, done := make(chan struct{}), make(chan struct{})
+		var problem string
+		go func() {
+			defer close(done)
+			for i, c := range changes {
+				got, err := other.TryPost(c.path, nil)
+				if err != nil || got.Status != http.StatusOK || got.Path != c.endsOn {
+					problem = fmt.Sprintf("%s ended on %q with status %d (%v)", c.path, got.Path, got.Status, err)
+					return
+				}
+				if i == 0 {
+					close(started)
+				}
+			}
+		}()
+		// Download once the first change is made, while the rest go on.
+		select {
+		case <-started:
+		case <-done:
+		}
+		p := b.Post("/settings/backup/download", nil)
+		<-done
+		if problem != "" {
+			t.Fatalf("round %d: %s", round, problem)
+		}
+		if p.Status != http.StatusOK {
+			t.Fatalf("round %d: the download returned %d", round, p.Status)
+		}
+
+		restored := restoreDownload(t, p.Body)
+		opened := 0
+		for _, m := range partsReceiptsLink.FindAllStringSubmatch(restored.Get("/vehicles").Body, -1) {
+			for name, picture := range photos(t, restored.Get(m[1])) {
+				if got := restored.Follow(picture); got.Status != http.StatusOK {
+					t.Errorf("round %d: the download lists %s on %s, and its picture returns %d", round, name, m[1], got.Status)
+				}
+				opened++
+			}
+		}
+		if opened == 0 {
+			t.Errorf("round %d: the restored app shows no parts receipt to open", round)
+		}
+	}
+}
+
+var (
+	// partsReceiptsLink is the link in a job row's "Parts receipts" cell.
+	partsReceiptsLink = regexp.MustCompile(`<a class="rc[^"]*" href="([^"]+)"`)
+	// savedJob is the message after a save, with the job's number.
+	savedJob = regexp.MustCompile(`Saved job (\d+)`)
+)
+
+// restoreDownload puts the database and the parts receipts folder from a
+// download's zip in a new data folder, and returns a signed-in browser on an
+// app started there.
+func restoreDownload(t *testing.T, body string) *apptest.Browser {
+	t.Helper()
+	z, err := zip.NewReader(strings.NewReader(body), int64(len(body)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	for _, f := range z.File {
+		if strings.HasSuffix(f.Name, "/") {
+			continue
+		}
+		dst := filepath.Join(dir, filepath.FromSlash(f.Name))
+		if err := os.MkdirAll(filepath.Dir(dst), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		r, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := io.ReadAll(r)
+		r.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dst, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	restored := apptest.StartIn(t, dir, clock.NewManual(apptest.Start)).Browser()
+	restored.SignIn(password)
+	return restored
 }
 
 // The version 6 fixture was created by 2215b07 by setting up the app and

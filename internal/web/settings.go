@@ -1,7 +1,6 @@
 package web
 
 import (
-	"context"
 	"errors"
 	"html/template"
 	"io"
@@ -134,7 +133,9 @@ func (s *Server) downloadBackup(w http.ResponseWriter, r *http.Request) {
 	}
 	defer os.Remove(f.Name())
 	defer f.Close()
-	if err := s.writeBackupZIP(r.Context(), f); err != nil {
+	// Parts receipts stay as they are only while the zip is written, not
+	// while it is sent.
+	if err := s.backups.WriteZIP(r.Context(), f, s.records); err != nil {
 		s.fail(w, r, err)
 		return
 	}
@@ -146,12 +147,4 @@ func (s *Server) downloadBackup(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", "attachment; filename="+name)
 	http.ServeContent(w, r, name, time.Time{}, f)
-}
-
-// writeBackupZIP keeps the parts receipts tree stable while capturing the
-// database and files. The lock is released before sending the download.
-func (s *Server) writeBackupZIP(ctx context.Context, dst io.Writer) error {
-	s.partsReceiptChanges.Lock()
-	defer s.partsReceiptChanges.Unlock()
-	return s.backups.WriteZIP(ctx, dst, s.records)
 }

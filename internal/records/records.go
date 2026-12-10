@@ -9,9 +9,12 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	_ "modernc.org/sqlite" // registers the "sqlite" driver
+
+	"garage/internal/partsreceipts"
 )
 
 // upgrades holds one step per database version. Step i takes the database
@@ -92,15 +95,24 @@ const (
 // ErrAlreadySetUp is returned by SetUp when a password is already set.
 var ErrAlreadySetUp = errors.New("records: a password is already set")
 
-// Records is the open database.
+// Records is the open database, with the parts receipts folder that holds
+// the files its parts receipts name.
 type Records struct {
 	db *sql.DB
+	// files is the parts receipts folder. Only this package adds or removes
+	// files in it, so a parts receipt's row and its files change together.
+	files *partsreceipts.Folder
+	// partsReceiptChanges is read-locked while a parts receipt's row and
+	// files change, and write-locked by HoldPartsReceipts, so a backup never
+	// sees one without the other.
+	partsReceiptChanges sync.RWMutex
 }
 
 // Open opens the database file at path, creating it if needed, and upgrades
 // it to the current version. Before upgrading an existing database it
-// calls beforeUpgrade, which returns the path to the safe copy.
-func Open(path string, beforeUpgrade func(*Records) (string, error)) (*Records, error) {
+// calls beforeUpgrade, which returns the path to the safe copy. files is the
+// parts receipts folder.
+func Open(path string, files *partsreceipts.Folder, beforeUpgrade func(*Records) (string, error)) (*Records, error) {
 	if strings.ContainsAny(path, "?#") {
 		return nil, fmt.Errorf("records: the database path %q must not contain ? or #", path)
 	}
@@ -114,7 +126,7 @@ func Open(path string, beforeUpgrade func(*Records) (string, error)) (*Records, 
 	if err != nil {
 		return nil, fmt.Errorf("records: open %s: %w", path, err)
 	}
-	r := &Records{db: db}
+	r := &Records{db: db, files: files}
 	if err := r.check(); err != nil {
 		db.Close()
 		return nil, err

@@ -51,12 +51,7 @@ func New(cfg Config) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	files, err := partsreceipts.Open(filepath.Join(cfg.DataDir, PartsReceiptsFolder))
-	if err != nil {
-		r.Close()
-		return nil, err
-	}
-	w, err := web.New(signin.New(r, cfg.Clock), r, files, cfg.Clock, copies)
+	w, err := web.New(signin.New(r, cfg.Clock), r, cfg.Clock, copies)
 	if err != nil {
 		r.Close()
 		return nil, err
@@ -65,8 +60,14 @@ func New(cfg Config) (*App, error) {
 	return &App{records: r, web: w, stopBackups: copies.Start(r)}, nil
 }
 
+// openRecords opens the parts receipts folder, creating it if it is missing,
+// and the database that keeps its records.
 func openRecords(ctx context.Context, dataDir string, copies *backups.Backups) (*records.Records, error) {
-	return records.Open(filepath.Join(dataDir, DatabaseFile), func(r *records.Records) (string, error) {
+	files, err := partsreceipts.Open(filepath.Join(dataDir, PartsReceiptsFolder))
+	if err != nil {
+		return nil, err
+	}
+	return records.Open(filepath.Join(dataDir, DatabaseFile), files, func(r *records.Records) (string, error) {
 		path, err := copies.MakeBeforeUpgrade(ctx, r)
 		if err != nil {
 			return "", fmt.Errorf("make a safe copy before upgrading: %w", err)

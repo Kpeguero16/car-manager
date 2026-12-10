@@ -21,7 +21,7 @@ import (
 // pictures that do exist and leave them in the folder when the parts receipt
 // is removed or its job deleted. To change it, first add a database upgrade
 // step that stores each PDF's picture count, filled in as min(pdf_pages, 20).
-// Then have AddPartsReceipt store that count for new PDFs, and read it
+// Then have records save that count in each new PDF's row, and read it
 // instead of this number.
 const maxPDFPictures = 20
 const pdfDPI = 150

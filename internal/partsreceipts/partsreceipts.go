@@ -255,3 +255,13 @@ func (f *Folder) Remove(names ...string) error {
 	}
 	return first
 }
+
+// OpenRoot opens the parts receipts folder for reading as a whole, such as
+// for a backup. Nothing read through the root can lead outside the folder.
+func (f *Folder) OpenRoot() (*os.Root, error) {
+	root, err := os.OpenRoot(f.dir)
+	if err != nil {
+		return nil, fmt.Errorf("partsreceipts: open the parts receipts folder: %w", err)
+	}
+	return root, nil
+}

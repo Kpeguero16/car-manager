@@ -26,15 +26,17 @@ const (
 )
 
 type Backups struct {
-	mu                sync.Mutex
-	dir               string
-	clock             clock.Clock
-	databaseName      string
-	partsReceiptsPath string
+	mu           sync.Mutex
+	dir          string
+	clock        clock.Clock
+	databaseName string
+	// partsReceiptsFolder is the parts receipts folder's name, which the
+	// download zip keeps.
+	partsReceiptsFolder string
 }
 
 func New(dataDir, databaseName, partsReceiptsFolder string, c clock.Clock) *Backups {
-	return &Backups{dir: filepath.Join(dataDir, Folder), clock: c, databaseName: databaseName, partsReceiptsPath: filepath.Join(dataDir, partsReceiptsFolder)}
+	return &Backups{dir: filepath.Join(dataDir, Folder), clock: c, databaseName: databaseName, partsReceiptsFolder: partsReceiptsFolder}
 }
 
 // Last returns the time of the newest safe copy in the app's time zone.

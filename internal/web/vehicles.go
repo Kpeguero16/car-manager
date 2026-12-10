@@ -47,8 +47,8 @@ func (s *Server) addVehicles() error {
 	s.mux.Handle("POST /vehicles/{id}/bring-back", s.signedIn(http.HandlerFunc(s.bringBackVehicle)))
 	s.mux.Handle("GET /vehicles/{id}/delete", s.signedIn(http.HandlerFunc(s.deleteVehiclePage)))
 	s.mux.Handle("POST /vehicles/{id}/delete", s.signedIn(http.HandlerFunc(s.deleteVehicle)))
-	s.mux.Handle("POST /vehicles/{id}/jobs", s.signedIn(s.changesPartsReceipts(s.addJob)))
-	s.mux.Handle("POST /jobs", s.signedIn(s.changesPartsReceipts(s.addJob)))
+	s.mux.Handle("POST /vehicles/{id}/jobs", s.signedIn(http.HandlerFunc(s.addJob)))
+	s.mux.Handle("POST /jobs", s.signedIn(http.HandlerFunc(s.addJob)))
 	return nil
 }
 

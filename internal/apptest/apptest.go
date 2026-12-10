@@ -5,6 +5,7 @@ package apptest
 
 import (
 	"bytes"
+	"fmt"
 	"html"
 	"io"
 	"mime/multipart"
@@ -133,15 +134,34 @@ func (b *Browser) Post(path string, form url.Values) Page {
 // origin sends none.
 func (b *Browser) PostFrom(origin, path string, form url.Values) Page {
 	b.app.t.Helper()
-	req, err := http.NewRequest(http.MethodPost, b.app.URL+path, strings.NewReader(form.Encode()))
+	req, err := b.formRequest(origin, path, form)
 	if err != nil {
 		b.app.t.Fatal(err)
+	}
+	return b.do(req)
+}
+
+// TryPost submits a form to path as Post does, but returns an error where
+// Post would stop the test. A goroutine the test starts uses it, since only
+// the test's own goroutine may stop the test.
+func (b *Browser) TryPost(path string, form url.Values) (Page, error) {
+	req, err := b.formRequest(b.app.URL, path, form)
+	if err != nil {
+		return Page{}, err
+	}
+	return b.send(req)
+}
+
+func (b *Browser) formRequest(origin, path string, form url.Values) (*http.Request, error) {
+	req, err := http.NewRequest(http.MethodPost, b.app.URL+path, strings.NewReader(form.Encode()))
+	if err != nil {
+		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	if origin != "" {
 		req.Header.Set("Origin", origin)
 	}
-	return b.do(req)
+	return req, nil
 }
 
 // File is a file the browser attaches to a form, with the name the
@@ -187,6 +207,16 @@ func (b *Browser) PostFiles(path string, form url.Values, field string, files ..
 
 func (b *Browser) do(req *http.Request) Page {
 	b.app.t.Helper()
+	p, err := b.send(req)
+	if err != nil {
+		b.app.t.Fatal(err)
+	}
+	return p
+}
+
+// send makes the request, follows any redirect and reads the page it ends
+// on.
+func (b *Browser) send(req *http.Request) (Page, error) {
 	var cookies []string
 	client := *b.client
 	client.CheckRedirect = func(next *http.Request, via []*http.Request) error {
@@ -198,12 +228,12 @@ func (b *Browser) do(req *http.Request) Page {
 	}
 	res, err := client.Do(req)
 	if err != nil {
-		b.app.t.Fatalf("%s %s: %v", req.Method, req.URL.Path, err)
+		return Page{}, fmt.Errorf("%s %s: %w", req.Method, req.URL.Path, err)
 	}
 	defer res.Body.Close()
 	body, err := io.ReadAll(res.Body)
 	if err != nil {
-		b.app.t.Fatal(err)
+		return Page{}, fmt.Errorf("%s %s: read the page: %w", req.Method, req.URL.Path, err)
 	}
 	cookies = append(cookies, res.Header.Values("Set-Cookie")...)
 	return Page{
@@ -212,7 +242,7 @@ func (b *Browser) do(req *http.Request) Page {
 		Body:    string(body),
 		Header:  res.Header,
 		Cookies: cookies,
-	}
+	}, nil
 }
 
 // SetUp runs the setup screen with password and name.
