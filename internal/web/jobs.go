@@ -290,8 +290,7 @@ func (s *Server) jobRoutes() {
 // the job just saved, and keeps the messages about skipped files for the
 // next page. A file it can't attach is skipped with a message, as the job is
 // saved. It answers with an error page and returns false only when the job
-// takes no parts receipts, which a save that just worked rules out, or the
-// database fails.
+// takes no parts receipts, which a save that just worked rules out.
 func (s *Server) attachFromJobForm(w http.ResponseWriter, r *http.Request, number int64) bool {
 	skipped, err := s.records.AttachPartsReceipts(r.Context(), number, uploads(r))
 	if err != nil {

@@ -62,17 +62,6 @@ type rowQuerier interface {
 // job on an archived vehicle and ErrNoJob when there is no such job, and then
 // attaches nothing more.
 func (r *Records) AttachPartsReceipts(ctx context.Context, number int64, uploads []Upload) ([]string, error) {
-	if len(uploads) == 0 {
-		return nil, nil
-	}
-	// Check the job first, so a job that takes no parts receipts converts
-	// nothing.
-	if err := checkJobTakesPartsReceipts(ctx, r.db, number); err != nil {
-		if !errors.Is(err, ErrNoJob) && !errors.Is(err, ErrArchivedJob) {
-			err = fmt.Errorf("records: attach parts receipts to job %d: %w", number, err)
-		}
-		return nil, err
-	}
 	var skipped []string
 	for _, u := range uploads {
 		name := uploadName(u.Name)
@@ -124,22 +113,10 @@ func (r *Records) addPartsReceipt(ctx context.Context, p PartsReceipt) error {
 	defer tx.Rollback()
 	// The job may have been deleted, or its vehicle archived, while the
 	// file was converted.
-	if err := checkJobTakesPartsReceipts(ctx, tx, p.Job); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, "INSERT INTO parts_receipts (job_id, file, name, pdf_pages) VALUES (?, ?, ?, ?)", p.Job, p.StoredName, p.UploadedName, p.PDFPages); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
-// checkJobTakesPartsReceipts returns ErrNoJob unless there is a job with the
-// given number, and ErrArchivedJob when it is on an archived vehicle.
-func checkJobTakesPartsReceipts(ctx context.Context, q rowQuerier, number int64) error {
 	var found int
 	var archived bool
-	if err := q.QueryRowContext(ctx,
-		"SELECT COUNT(*), COALESCE(MAX(v.archived), 0) FROM jobs j JOIN vehicles v ON v.id = j.vehicle_id WHERE j.id = ?", number).Scan(&found, &archived); err != nil {
+	if err := tx.QueryRowContext(ctx,
+		"SELECT COUNT(*), COALESCE(MAX(v.archived), 0) FROM jobs j JOIN vehicles v ON v.id = j.vehicle_id WHERE j.id = ?", p.Job).Scan(&found, &archived); err != nil {
 		return err
 	}
 	if found == 0 {
@@ -148,7 +125,10 @@ func checkJobTakesPartsReceipts(ctx context.Context, q rowQuerier, number int64)
 	if archived {
 		return ErrArchivedJob
 	}
-	return nil
+	if _, err := tx.ExecContext(ctx, "INSERT INTO parts_receipts (job_id, file, name, pdf_pages) VALUES (?, ?, ?, ?)", p.Job, p.StoredName, p.UploadedName, p.PDFPages); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // uploadName is a file's name as he uploaded it, as the app keeps and shows

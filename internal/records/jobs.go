@@ -351,14 +351,14 @@ func (r *Records) editJob(ctx context.Context, number, vehicleID int64, j Job) e
 func (r *Records) DeleteJob(ctx context.Context, number int64) error {
 	r.partsReceiptChanges.RLock()
 	defer r.partsReceiptChanges.RUnlock()
-	files, err := r.deleteJob(ctx, number)
+	names, err := r.deleteJob(ctx, number)
 	if err != nil {
 		if !errors.Is(err, ErrNoJob) && !errors.Is(err, ErrArchivedJob) {
 			err = fmt.Errorf("records: delete job %d: %w", number, err)
 		}
 		return err
 	}
-	r.removeFiles(files...)
+	r.removeFiles(names...)
 	return nil
 }
 

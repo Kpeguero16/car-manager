@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -167,94 +168,92 @@ func TestDownloadBackupIncludesFreshRecordsAndTheWholePartsReceiptsFolder(t *tes
 	showRestoredVehicle(t, snapshot, vehicle.Path)
 }
 
-// A download made while another browser attaches and removes parts receipts
-// holds every file its records name. Whether a download lands in the middle
-// of a change depends on timing, so a broken app can pass this test, but a
-// working one never fails it.
-func TestADownloadTakenWhilePartsReceiptsChangeHasEveryFileItsRecordsName(t *testing.T) {
+// A download made while another browser removes parts receipts holds every
+// file its records name. A parts receipt's file is stored before its row is
+// saved, so attaching one can't put a row without its file in a download.
+// Removing one can: a download that copied the database just before the row
+// went could reach the folder after the file went. So in each round the
+// other browser removes a job's parts receipts one at a time and then deletes
+// the job with its last one, while this browser downloads. Whether a
+// download lands between a row and its file depends on timing, so a broken
+// app can pass this test, but a working one never fails it.
+func TestADownloadTakenWhilePartsReceiptsAreRemovedHasEveryFileItsRecordsName(t *testing.T) {
 	needsVips(t)
 	b, accordPage := vehicleWithJobs(t)
-	photo := sample(t, "receipt.png", "scan.png")
 	oil := job{date: "2026-11-18", services: []string{"Oil change"}}
+	photo := func(name string) apptest.File { return sample(t, "wide.jpg", name) }
 
-	// The other browser changes parts receipts each way the app can, over
-	// and over. It keeps what went wrong for this goroutine to report, as
-	// only the test's own goroutine may stop the test.
+	// This parts receipt stays, so every download has one to open.
+	if p := b.PostFiles(accordPage+"/jobs", oil.form(), "parts_receipt", photo("kept.jpg")); p.Status != http.StatusOK || p.Path != accordPage {
+		t.Fatalf("saving a job with a parts receipt ended on %s with status %d", p.Path, p.Status)
+	}
 	other := b.Copy()
-	var problems []string
-	rounds := 0
-	stop, started, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
-	go func() {
-		defer close(done)
-		expect := func(what string, p apptest.Page, path string) bool {
-			if p.Status != http.StatusOK || p.Path != path {
-				problems = append(problems, fmt.Sprintf("%s ended on %s with status %d", what, p.Path, p.Status))
-				return false
-			}
-			return true
+	for round := range 5 {
+		// A job with parts receipts sent with the job form and one added
+		// from its panel.
+		sent := make([]apptest.File, 6)
+		for i := range sent {
+			sent[i] = photo(fmt.Sprintf("round %d scan %d.jpg", round, i+1))
 		}
-		for {
-			select {
-			case <-stop:
-				return
-			default:
-			}
-			p := other.PostFiles(accordPage+"/jobs", oil.form(), "parts_receipt", photo)
-			if !expect("saving a job with a parts receipt", p, accordPage) {
-				return
-			}
-			saved := savedJob.FindStringSubmatch(p.Body)
-			if saved == nil {
-				problems = append(problems, "saving a job with a parts receipt said nothing about the job")
-				return
-			}
-			panel := fmt.Sprintf("%s/jobs/%s/parts-receipts", accordPage, saved[1])
-			p = other.PostFiles(panel, nil, "parts_receipt", photo)
-			if !expect("adding a parts receipt", p, panel) {
-				return
-			}
-			for _, picture := range photos(t, p) {
-				p = other.Post(panel+"/"+strings.TrimPrefix(picture, "/parts-receipts/")+"/remove", nil)
-				if !expect("removing a parts receipt", p, panel) {
+		p := b.PostFiles(accordPage+"/jobs", oil.form(), "parts_receipt", sent...)
+		saved := savedJob.FindStringSubmatch(p.Body)
+		if p.Status != http.StatusOK || p.Path != accordPage || saved == nil {
+			t.Fatalf("round %d: saving the job ended on %s with status %d", round, p.Path, p.Status)
+		}
+		number := saved[1]
+		panel := accordPage + "/jobs/" + number + "/parts-receipts"
+		p = b.PostFiles(panel, nil, "parts_receipt", photo(fmt.Sprintf("round %d panel.jpg", round)))
+		pictures := slices.Sorted(maps.Values(photos(t, p)))
+		if p.Status != http.StatusOK || p.Path != panel || len(pictures) != len(sent)+1 {
+			t.Fatalf("round %d: adding a parts receipt ended on %s with status %d and %d parts receipts, want %d", round, p.Path, p.Status, len(pictures), len(sent)+1)
+		}
+
+		removing, done := make(chan struct{}), make(chan struct{})
+		var problem string
+		go func() {
+			defer close(done)
+			for i, picture := range pictures[:len(pictures)-1] {
+				id := strings.TrimPrefix(picture, "/parts-receipts/")
+				p, err := other.PostFromGoroutine(panel+"/"+id+"/remove", nil)
+				if err != nil || p.Status != http.StatusOK || p.Path != panel {
+					problem = fmt.Sprintf("removing parts receipt %s ended on %q with status %d (%v)", id, p.Path, p.Status, err)
 					return
 				}
-				break
-			}
-			p = other.Post(accordPage+"/jobs/"+saved[1]+"/delete", nil)
-			if !expect("deleting the job", p, accordPage) {
-				return
-			}
-			if rounds++; rounds == 1 {
-				close(started)
-			}
-		}
-	}()
-	defer func() {
-		close(stop)
-		<-done
-		for _, problem := range problems {
-			t.Error(problem)
-		}
-	}()
-	select {
-	case <-started:
-	case <-done:
-		return // the deferred function reports why
-	}
-
-	for i := range 5 {
-		p := b.Post("/settings/backup/download", nil)
-		if p.Status != http.StatusOK {
-			t.Fatalf("download %d returned %d", i, p.Status)
-		}
-		restored := restoreDownload(t, p.Body)
-		jobs := restored.Get("/vehicles")
-		for _, m := range partsReceiptsLink.FindAllStringSubmatch(jobs.Body, -1) {
-			for name, picture := range photos(t, restored.Get(m[1])) {
-				if got := restored.Follow(picture); got.Status != http.StatusOK {
-					t.Errorf("download %d lists %s on %s, and its picture returns %d", i, name, m[1], got.Status)
+				if i == 0 {
+					close(removing)
 				}
 			}
+			p, err := other.PostFromGoroutine(accordPage+"/jobs/"+number+"/delete", nil)
+			if err != nil || p.Status != http.StatusOK || p.Path != accordPage {
+				problem = fmt.Sprintf("deleting job %s ended on %q with status %d (%v)", number, p.Path, p.Status, err)
+			}
+		}()
+		// Download once the first one is removed, while the rest go.
+		select {
+		case <-removing:
+		case <-done:
+		}
+		p = b.Post("/settings/backup/download", nil)
+		<-done
+		if problem != "" {
+			t.Fatalf("round %d: %s", round, problem)
+		}
+		if p.Status != http.StatusOK {
+			t.Fatalf("round %d: the download returned %d", round, p.Status)
+		}
+
+		restored := restoreDownload(t, p.Body)
+		opened := 0
+		for _, m := range partsReceiptsLink.FindAllStringSubmatch(restored.Get("/vehicles").Body, -1) {
+			for name, picture := range photos(t, restored.Get(m[1])) {
+				if got := restored.Follow(picture); got.Status != http.StatusOK {
+					t.Errorf("round %d: the download lists %s on %s, and its picture returns %d", round, name, m[1], got.Status)
+				}
+				opened++
+			}
+		}
+		if opened == 0 {
+			t.Errorf("round %d: the restored app shows no parts receipt to open", round)
 		}
 	}
 }
