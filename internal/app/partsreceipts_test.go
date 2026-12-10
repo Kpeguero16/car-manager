@@ -341,8 +341,12 @@ func TestAPartsReceiptTheAppCannotStoreIsSkippedAndTheJobIsSaved(t *testing.T) {
 	b, accordPage := vehicleWithJobs(t)
 	a := b.App()
 	// The app keeps each upload in the computer's temporary folder while it
-	// checks it. With that folder gone, the file can't be stored.
-	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "gone"))
+	// checks it. With that folder gone, the file can't be stored. Linux and
+	// macOS read TMPDIR, and Windows reads TMP and TEMP.
+	gone := filepath.Join(t.TempDir(), "gone")
+	for _, name := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(name, gone)
+	}
 	oil := job{date: "2026-11-18", services: []string{"Oil change"}}
 	p := b.PostFiles(accordPage+"/jobs", oil.form(), "parts_receipt", sample(t, "receipt.png", "scan.png"))
 	if p.Path != accordPage || p.Status != http.StatusOK {
