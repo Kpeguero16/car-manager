@@ -14,6 +14,15 @@ import (
 	"time"
 )
 
+// maxPDFPictures is the most pages of a PDF that get a picture. The database
+// keeps only each PDF parts receipt's page count, and PictureCount works out
+// its pictures from this number. Raising it would make stored PDFs of more
+// than 20 pages link to pictures that don't exist. Lowering it would hide
+// pictures that do exist and leave them in the folder when the parts receipt
+// is removed or its job deleted. To change it, first add a database upgrade
+// step that stores each PDF's picture count, filled in as min(pdf_pages, 20).
+// Then have AddPartsReceipt store that count for new PDFs, and read it
+// instead of this number.
 const maxPDFPictures = 20
 const pdfDPI = 150
 

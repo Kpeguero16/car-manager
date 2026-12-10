@@ -82,6 +82,9 @@ func TestMyRecordsIncludesPartsReceiptsAndLeavesOutPDFPagesAfterTwenty(t *testin
 	b.PostFiles(vehicle+"/jobs", j.form(), "parts_receipt",
 		sample(t, "parts-receipt-23-pages.pdf", "Parts store.pdf"),
 		sample(t, "parts-receipt-3-pages.pdf", "Packing slip.pdf"))
+	// The 20 pictures of the 23-page PDF are stored data, not only a
+	// setting. Read the note on maxPDFPictures in internal/partsreceipts
+	// before changing the numbers in this test.
 	if files := stored(t, b.App()); len(files) != 26 {
 		t.Fatalf("the parts receipts folder has %d files, want 26", len(files))
 	}
