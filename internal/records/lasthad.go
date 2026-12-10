@@ -9,19 +9,18 @@ import (
 // LastHad is when one vehicle last had one service, with what the reminder
 // rule needs to know about the two.
 type LastHad struct {
-	Vehicle  int64
-	Archived bool   // the vehicle is archived
-	Service  string // the service's name
-	Reminder int    // the service's reminder in months, or 0 for none
-	Hidden   bool   // the service was taken off the price list
+	VehicleID int64
+	Archived  bool   // the vehicle is archived
+	Service   string // the service's name
+	Reminder  int    // the service's reminder in months, or 0 for none
+	Hidden    bool   // the service was taken off the price list
 	// Date is the date of the vehicle's latest job with the service.
 	Date time.Time
 }
 
 // LastHad returns, for each vehicle and each service it has had, the date of
 // its latest job with that service, in alphabetical order of the service's
-// name. It reads them all in one query, for the reminders package to apply
-// the reminder rule to.
+// name. It reads them all in one query.
 func (r *Records) LastHad(ctx context.Context) ([]LastHad, error) {
 	all, err := r.readLastHad(ctx)
 	if err != nil {
@@ -45,7 +44,7 @@ func (r *Records) readLastHad(ctx context.Context) ([]LastHad, error) {
 	for rows.Next() {
 		var l LastHad
 		var date string
-		if err := rows.Scan(&l.Vehicle, &l.Archived, &l.Service, &l.Reminder, &l.Hidden, &date); err != nil {
+		if err := rows.Scan(&l.VehicleID, &l.Archived, &l.Service, &l.Reminder, &l.Hidden, &date); err != nil {
 			return nil, err
 		}
 		if l.Date, err = time.Parse(DateLayout, date); err != nil {

@@ -27,7 +27,7 @@ func DueOn(last []records.LastHad, now time.Time) map[int64][]Due {
 	due := map[int64][]Due{}
 	for _, l := range last {
 		if s, ok := dueFor(l, today); ok {
-			due[l.Vehicle] = append(due[l.Vehicle], s)
+			due[l.VehicleID] = append(due[l.VehicleID], s)
 		}
 	}
 	return due

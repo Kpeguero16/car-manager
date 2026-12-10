@@ -21,7 +21,7 @@ type MonthTotal struct {
 
 // MonthTotals returns the totals of each vehicle in each month it has a job,
 // archived vehicles included, oldest month first. It reads them all in one
-// query, for the money package to add up over a period.
+// query.
 func (r *Records) MonthTotals(ctx context.Context) ([]MonthTotal, error) {
 	totals, err := r.monthTotals(ctx)
 	if err != nil {
