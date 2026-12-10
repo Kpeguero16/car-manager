@@ -53,12 +53,6 @@ type settingsPage struct {
 // renderSettings shows the Settings tab. page carries what the form sent
 // back, if anything; the rest is filled in here.
 func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request, status int, page settingsPage) {
-	page.shellPage = shellPage{Tabs: Tabs}
-	for _, tab := range Tabs {
-		if tab.Path == settingsPath {
-			page.Tab = tab
-		}
-	}
 	if page.NameMessage == "" {
 		name, err := s.signin.PrintoutName(r.Context())
 		if err != nil {
@@ -77,6 +71,10 @@ func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request, status i
 	}
 	page.Version = s.Version
 	page.MinPasswordLength = signin.MinPasswordLength
+	if page.shellPage, err = s.tabShell(r.Context(), settingsPath); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	s.render(w, r, status, "settings", page)
 }
 

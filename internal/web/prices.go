@@ -73,12 +73,6 @@ func (s *Server) renderPrices(w http.ResponseWriter, r *http.Request, status int
 		s.fail(w, r, err)
 		return
 	}
-	page.shellPage = shellPage{Tabs: Tabs}
-	for _, tab := range Tabs {
-		if tab.Path == pricesPath {
-			page.Tab = tab
-		}
-	}
 	typedRow := func(row *priceRow) {
 		row.Name, row.Charges, row.Parts, row.Reminder, row.Refused = typed.Name, typed.Charges, typed.Parts, typed.Reminder, true
 	}
@@ -98,6 +92,10 @@ func (s *Server) renderPrices(w http.ResponseWriter, r *http.Request, status int
 	}
 	if page.Message != "" && page.MessageID == 0 {
 		typedRow(&page.NewRow)
+	}
+	if page.shellPage, err = s.tabShell(r.Context(), pricesPath); err != nil {
+		s.fail(w, r, err)
+		return
 	}
 	s.render(w, r, status, "prices", page)
 }

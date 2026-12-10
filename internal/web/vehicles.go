@@ -52,11 +52,12 @@ func (s *Server) addVehicles() error {
 	return nil
 }
 
-// vehiclesTab is the shell around every screen of the tab.
-var vehiclesTab = shellPage{Tab: Tabs[0], Tabs: Tabs}
-
-// vehicleList is the vehicle list on the left of every screen of the tab.
+// vehicleList is the vehicle list on the left of every screen of the tab,
+// and the top bar above it.
 type vehicleList struct {
+	// shellPage is the top bar. Its count of vehicles due comes from Due,
+	// so each screen reads what is due once.
+	shellPage
 	// Customers are every vehicle by customer, archived ones included.
 	Customers []records.Customer
 	// JobCount is the number of jobs on every vehicle.
@@ -94,7 +95,7 @@ func (s *Server) vehicleList(w http.ResponseWriter, r *http.Request, picked reco
 		s.fail(w, r, err)
 		return vehicleList{}, false
 	}
-	list := vehicleList{Customers: customers, JobCount: count, ShowArchived: picked.Archived, AllOn: allJobs, On: picked.ID, Due: due}
+	list := vehicleList{shellPage: shellPage{Tab: Tabs[0], Tabs: Tabs, DueCount: len(due)}, Customers: customers, JobCount: count, ShowArchived: picked.Archived, AllOn: allJobs, On: picked.ID, Due: due}
 	for _, c := range customers {
 		for _, v := range c.Vehicles {
 			list.AnyArchived = list.AnyArchived || v.Archived
@@ -105,7 +106,6 @@ func (s *Server) vehicleList(w http.ResponseWriter, r *http.Request, picked reco
 
 // vehicleFormPage is the screen with the form to add or edit a vehicle.
 type vehicleFormPage struct {
-	shellPage
 	vehicleList
 	Form *vehicleForm
 }
@@ -135,7 +135,7 @@ func (s *Server) renderVehicleForm(w http.ResponseWriter, r *http.Request, statu
 	for _, c := range list.Customers {
 		form.Customers = append(form.Customers, c.Name)
 	}
-	s.render(w, r, status, "vehicleform", vehicleFormPage{shellPage: vehiclesTab, vehicleList: list, Form: form})
+	s.render(w, r, status, "vehicleform", vehicleFormPage{vehicleList: list, Form: form})
 }
 
 // vehiclePath is the address of a vehicle's page.
@@ -280,7 +280,6 @@ func (s *Server) bringBackVehicle(w http.ResponseWriter, r *http.Request) {
 // vehicleDeletePage is the screen that asks whether to delete Vehicle.
 // Message says why the vehicle can't be deleted, when it can't.
 type vehicleDeletePage struct {
-	shellPage
 	vehicleList
 	Vehicle records.Vehicle
 	Message string
@@ -292,7 +291,7 @@ func (s *Server) renderVehicleDelete(w http.ResponseWriter, r *http.Request, sta
 	if !ok {
 		return
 	}
-	s.render(w, r, status, "vehicledelete", vehicleDeletePage{shellPage: vehiclesTab, vehicleList: list, Vehicle: v, Message: message})
+	s.render(w, r, status, "vehicledelete", vehicleDeletePage{vehicleList: list, Vehicle: v, Message: message})
 }
 
 // deleteVehiclePage asks before deleting the vehicle, since a delete can't be

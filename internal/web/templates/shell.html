@@ -10,5 +10,5 @@
   </nav>
   <form method="post" action="/signout"><button class="btn" type="submit">Sign out</button></form>
 </header>
-{{block "main" .}}<main class="body" aria-label="{{.Tab.Name}}"></main>{{end}}
+{{template "main" .}}
 {{end}}

@@ -3,6 +3,7 @@ package app_test
 import (
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -15,6 +16,27 @@ var (
 	tabs     = []string{"Vehicles & jobs", "Money", "Prices", "Export", "Settings"}
 	tabPaths = []string{"/vehicles", "/money", "/prices", "/export", "/settings"}
 )
+
+// tabLink is a tab in the top bar. Its second group is set on the open tab.
+var tabLink = regexp.MustCompile(`<a class="tab[^"]*" href="([^"]*)"( aria-current="page")?>`)
+
+// checkTopBar fails the test unless the top bar on p links to tabPaths, in
+// order, with p's own tab open. A tab the app adds fails it until tabPaths
+// has it, so every test that loops over tabPaths opens the new tab too.
+func checkTopBar(t *testing.T, p apptest.Page) {
+	t.Helper()
+	var links []string
+	var open string
+	for _, m := range tabLink.FindAllStringSubmatch(p.Body, -1) {
+		links = append(links, m[1])
+		if m[2] != "" {
+			open = m[1]
+		}
+	}
+	if !slices.Equal(links, tabPaths) || open != p.Path {
+		t.Errorf("the top bar on %s links to %v with %q open, want %v with %q open", p.Path, links, open, tabPaths, p.Path)
+	}
+}
 
 func TestEveryAddressLeadsToSetupWhileNoPasswordIsSet(t *testing.T) {
 	a := apptest.New(t)
@@ -66,6 +88,7 @@ func TestSetupSignsInAndShowsTheFiveTabs(t *testing.T) {
 	}
 	p.Shows(t, tabs...)
 	p.Shows(t, "Sign out")
+	checkTopBar(t, p)
 	// Setup landed on the first tab. Open the other four.
 	for _, path := range tabPaths[1:] {
 		p := b.Follow(path)
@@ -73,6 +96,7 @@ func TestSetupSignsInAndShowsTheFiveTabs(t *testing.T) {
 			t.Errorf("GET %s ended on %s with status %d", path, p.Path, p.Status)
 		}
 		p.Shows(t, tabs...)
+		checkTopBar(t, p)
 	}
 }
 

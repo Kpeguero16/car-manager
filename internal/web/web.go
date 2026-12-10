@@ -11,7 +11,6 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
-	"reflect"
 	"strings"
 	"sync"
 	"time"
@@ -67,7 +66,7 @@ type Server struct {
 // gives "today" for the job form.
 func New(s *signin.SignIn, r *records.Records, files *partsreceipts.Folder, c clock.Clock, copies *backups.Backups) (*Server, error) {
 	srv := &Server{signin: s, records: r, partsReceiptFiles: files, clock: c, backups: copies, pages: map[string]*template.Template{}, mux: http.NewServeMux()}
-	for _, name := range []string{"setup", "signin", "shell"} {
+	for _, name := range []string{"setup", "signin"} {
 		t, err := template.ParseFS(templateFiles, "templates/layout.html", "templates/"+name+".html")
 		if err != nil {
 			return nil, err
@@ -101,23 +100,6 @@ func New(s *signin.SignIn, r *records.Records, files *partsreceipts.Folder, c cl
 	}
 	if err := srv.addExport(); err != nil {
 		return nil, err
-	}
-	// The first tab, "Vehicles & jobs", Money, Prices, Export and Settings
-	// have their own routes.
-	for _, tab := range Tabs[1:] {
-		if tab.Path == settingsPath {
-			continue
-		}
-		if tab.Path == pricesPath {
-			continue
-		}
-		if tab.Path == moneyPath {
-			continue
-		}
-		if tab.Path == exportPath {
-			continue
-		}
-		srv.mux.Handle("GET "+tab.Path, srv.signedIn(srv.tabPage(tab)))
 	}
 	srv.mux.Handle("/", srv.signedIn(http.NotFoundHandler()))
 	return srv, nil
@@ -292,26 +274,32 @@ func setSessionCookie(w http.ResponseWriter, token string, maxAge int) {
 	})
 }
 
+// shellPage is the top bar around every tab's page. tabShell builds it, and
+// on the "Vehicles & jobs" tab the vehicle list carries it.
 type shellPage struct {
 	Tab  Tab
 	Tabs []Tab
 	// DueCount is the number of vehicles due, which the first tab shows.
-	// render fills it in.
 	DueCount int
 }
 
-func (s *Server) tabPage(tab Tab) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		s.render(w, r, http.StatusOK, "shell", shellPage{Tab: tab, Tabs: Tabs})
-	})
+// tabShell is the top bar with the tab at path on. It reads how many
+// vehicles are due.
+func (s *Server) tabShell(ctx context.Context, path string) (shellPage, error) {
+	due, err := s.records.Due(ctx, s.clock.Now())
+	if err != nil {
+		return shellPage{}, err
+	}
+	shell := shellPage{Tabs: Tabs, DueCount: len(due)}
+	for _, tab := range Tabs {
+		if tab.Path == path {
+			shell.Tab = tab
+		}
+	}
+	return shell, nil
 }
 
 func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, page string, data any) {
-	data, err := s.withDueCount(r.Context(), data)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
 	var buf bytes.Buffer
 	if err := s.pages[page].ExecuteTemplate(&buf, "layout", data); err != nil {
 		s.fail(w, r, err)
@@ -320,31 +308,6 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, page
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	buf.WriteTo(w)
-}
-
-// withDueCount returns a copy of data with the shell's DueCount filled in,
-// when data is a shellPage or a page struct that embeds one, so every tab
-// shows the count without its handler asking for it. Other pages, such as
-// setup and sign-in, come back as they are.
-func (s *Server) withDueCount(ctx context.Context, data any) (any, error) {
-	v := reflect.ValueOf(data)
-	if v.Kind() != reflect.Struct {
-		return data, nil
-	}
-	// The copy is addressable, so the exported fields of its embedded
-	// shellPage can be set.
-	page := reflect.New(v.Type()).Elem()
-	page.Set(v)
-	count := page.FieldByName("DueCount")
-	if !count.IsValid() {
-		return data, nil
-	}
-	due, err := s.records.Due(ctx, s.clock.Now())
-	if err != nil {
-		return nil, err
-	}
-	count.SetInt(int64(len(due)))
-	return page.Interface(), nil
 }
 
 func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
