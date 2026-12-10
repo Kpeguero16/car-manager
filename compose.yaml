@@ -1,6 +1,6 @@
 services:
   garage:
-    image: ${GARAGE_IMAGE:-ghcr.io/kpeguero16/car-manager:latest}
+    image: ${GARAGE_IMAGE:-ghcr.io/kpeguero16/garage-manager:latest}
     platform: linux/amd64
     restart: unless-stopped
     ports:
