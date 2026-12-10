@@ -87,7 +87,6 @@ func partsReceiptsEntry(p *partsReceiptsPanel) jobEntry { return jobEntry{PartsR
 
 // vehicleJobsPage is one vehicle's page: Entry above the vehicle's jobs.
 type vehicleJobsPage struct {
-	shellPage
 	vehicleList
 	Vehicle records.Vehicle
 	Jobs    records.JobList
@@ -101,7 +100,6 @@ type vehicleJobsPage struct {
 
 // allJobsPage is "All jobs": Entry above every job on every vehicle.
 type allJobsPage struct {
-	shellPage
 	vehicleList
 	Jobs  records.EveryJob
 	Entry jobEntry

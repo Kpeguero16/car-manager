@@ -274,25 +274,13 @@ func setSessionCookie(w http.ResponseWriter, token string, maxAge int) {
 	})
 }
 
-// shellPage is the top bar around every tab's page. Build it with tabShell,
-// or on the "Vehicles & jobs" tab with its vehicle list's shell.
+// shellPage is the top bar around every tab's page. tabShell builds it, and
+// on the "Vehicles & jobs" tab the vehicle list carries it.
 type shellPage struct {
 	Tab  Tab
 	Tabs []Tab
 	// DueCount is the number of vehicles due, which the first tab shows.
 	DueCount int
-}
-
-// newShell is the top bar with the tab at path on, and dueCount on the
-// first tab.
-func newShell(path string, dueCount int) shellPage {
-	shell := shellPage{Tabs: Tabs, DueCount: dueCount}
-	for _, tab := range Tabs {
-		if tab.Path == path {
-			shell.Tab = tab
-		}
-	}
-	return shell
 }
 
 // tabShell is the top bar with the tab at path on. It reads how many
@@ -302,7 +290,13 @@ func (s *Server) tabShell(ctx context.Context, path string) (shellPage, error) {
 	if err != nil {
 		return shellPage{}, err
 	}
-	return newShell(path, len(due)), nil
+	shell := shellPage{Tabs: Tabs, DueCount: len(due)}
+	for _, tab := range Tabs {
+		if tab.Path == path {
+			shell.Tab = tab
+		}
+	}
+	return shell, nil
 }
 
 func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, page string, data any) {

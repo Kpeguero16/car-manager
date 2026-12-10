@@ -228,7 +228,6 @@ func exportVehicle(customers []records.Customer, picked string) (records.Vehicle
 // on the "Vehicles & jobs" tab. Back is the page the job's row is on, and By
 // is the name on printouts.
 type customerReceiptPage struct {
-	shellPage
 	vehicleList
 	Back string
 	By   string
@@ -251,5 +250,5 @@ func (s *Server) customerReceiptPage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	s.render(w, r, http.StatusOK, "customerreceipt", customerReceiptPage{shellPage: list.shell(), vehicleList: list, Back: j.scope.back(), By: by, Job: j.VehicleJob})
+	s.render(w, r, http.StatusOK, "customerreceipt", customerReceiptPage{vehicleList: list, Back: j.scope.back(), By: by, Job: j.VehicleJob})
 }
