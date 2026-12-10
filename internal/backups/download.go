@@ -6,57 +6,56 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"path/filepath"
+	"path"
 
 	"garage/internal/records"
 )
 
 // WriteZIP makes a fresh safe copy and writes it and the parts receipts tree
-// to dst.
+// to dst. No parts receipt is attached or removed while it does, so the zip
+// holds every file the copy's parts receipts name.
 func (b *Backups) WriteZIP(ctx context.Context, dst io.Writer, r *records.Records) error {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	snapshot, err := b.makeCopy(ctx, r)
-	if err != nil {
-		return err
-	}
-	z := zip.NewWriter(dst)
-	if err := addFile(z, b.databaseName, snapshot); err != nil {
-		return err
-	}
-	root, err := os.OpenRoot(filepath.Dir(b.partsReceiptsPath))
-	if err != nil {
-		return err
-	}
-	defer root.Close()
-	files := root.FS()
-	if err := fs.WalkDir(files, filepath.Base(b.partsReceiptsPath), func(name string, entry fs.DirEntry, err error) error {
+	return r.HoldPartsReceipts(func(folder fs.FS) error {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		snapshot, err := b.makeCopy(ctx, r)
 		if err != nil {
 			return err
 		}
-		if err := ctx.Err(); err != nil {
+		z := zip.NewWriter(dst)
+		if err := addFile(z, b.databaseName, snapshot); err != nil {
 			return err
 		}
-		if entry.IsDir() {
-			_, err := z.Create(name + "/")
+		if err := fs.WalkDir(folder, ".", func(name string, entry fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			// The zip keeps the folder's own name, as in the data folder.
+			inZIP := path.Join(b.partsReceiptsFolder, name)
+			if entry.IsDir() {
+				_, err := z.Create(inZIP + "/")
+				return err
+			}
+			if !entry.Type().IsRegular() {
+				return &fs.PathError{Op: "archive regular file", Path: inZIP, Err: fs.ErrInvalid}
+			}
+			f, err := folder.Open(name)
+			if err != nil {
+				return err
+			}
+			return addOpenFile(z, inZIP, f)
+		}); err != nil {
 			return err
 		}
-		if !entry.Type().IsRegular() {
-			return &fs.PathError{Op: "archive regular file", Path: name, Err: fs.ErrInvalid}
-		}
-		f, err := files.Open(name)
-		if err != nil {
-			return err
-		}
-		return addOpenFile(z, name, f)
-	}); err != nil {
-		return err
-	}
-	return z.Close()
+		return z.Close()
+	})
 }
 
-func addFile(z *zip.Writer, name, path string) error {
-	f, err := os.Open(path)
+func addFile(z *zip.Writer, name, file string) error {
+	f, err := os.Open(file)
 	if err != nil {
 		return err
 	}

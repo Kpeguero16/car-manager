@@ -1,12 +1,10 @@
 package web
 
 import (
-	"context"
 	"errors"
 	"fmt"
-	"log/slog"
+	"io"
 	"mime"
-	"mime/multipart"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -141,10 +139,10 @@ func (p allJobsPage) PartsReceiptsCell(j records.VehicleJob) partsReceiptsCell {
 func (s *Server) partsReceiptRoutes(path string) {
 	path += partsReceiptsSuffix
 	s.mux.Handle("GET "+path, s.signedIn(http.HandlerFunc(s.partsReceiptsPage)))
-	s.mux.Handle("POST "+path, s.signedIn(s.changesPartsReceipts(s.addPartsReceipts)))
+	s.mux.Handle("POST "+path, s.signedIn(http.HandlerFunc(s.addPartsReceipts)))
 	s.mux.Handle("GET "+path+"/{partsReceipt}", s.signedIn(http.HandlerFunc(s.partsReceiptPage)))
 	s.mux.Handle("GET "+path+"/{partsReceipt}/remove", s.signedIn(http.HandlerFunc(s.removePartsReceiptPage)))
-	s.mux.Handle("POST "+path+"/{partsReceipt}/remove", s.signedIn(s.changesPartsReceipts(s.removePartsReceipt)))
+	s.mux.Handle("POST "+path+"/{partsReceipt}/remove", s.signedIn(http.HandlerFunc(s.removePartsReceipt)))
 }
 
 // parseUpload reads a form that may carry parts receipts. It answers with
@@ -172,78 +170,20 @@ func doneUpload(r *http.Request) {
 	}
 }
 
-// uploads is the parts receipts the form carries.
-func uploads(r *http.Request) []*multipart.FileHeader {
+// uploads is the parts receipts the form carries, for
+// records.AttachPartsReceipts.
+func uploads(r *http.Request) []records.Upload {
 	if r.MultipartForm == nil {
 		return nil
 	}
-	return r.MultipartForm.File[partsReceiptField]
-}
-
-// attachPartsReceipts stores the uploaded files and attaches them to the
-// job with the given number, and returns how many it attached. It skips a
-// file the app refuses, can't read or can't store, and returns a message for
-// each one that names it and says why. It returns ErrArchivedJob or ErrNoJob
-// when the job takes no parts receipts.
-func (s *Server) attachPartsReceipts(ctx context.Context, number int64, files []*multipart.FileHeader) (int, []string, error) {
-	attached := 0
-	var skipped []string
-	for _, fh := range files {
-		name := uploadName(fh.Filename)
-		stored, err := s.storePartsReceipt(ctx, name, fh)
-		if err == nil {
-			err = s.records.AddPartsReceipt(ctx, records.PartsReceipt{Job: number, StoredFile: stored, UploadedName: name})
-			if err != nil {
-				s.removeFiles(stored.Names()...)
-			}
-		}
-		var problem *partsreceipts.Problem
-		switch {
-		case err == nil:
-			attached++
-		case errors.Is(err, records.ErrArchivedJob), errors.Is(err, records.ErrNoJob):
-			return attached, skipped, err
-		case errors.As(err, &problem):
-			skipped = append(skipped, problem.Message)
-		default:
-			// The job is saved, so the page goes on and says which file
-			// is missing.
-			slog.Error("a parts receipt could not be stored", "job", number, "err", err)
-			skipped = append(skipped, partsreceipts.NotStored(name).Message)
-		}
+	var list []records.Upload
+	for _, fh := range r.MultipartForm.File[partsReceiptField] {
+		list = append(list, records.Upload{
+			Name: fh.Filename,
+			Open: func() (io.ReadCloser, error) { return fh.Open() },
+		})
 	}
-	return attached, skipped, nil
-}
-
-// storePartsReceipt checks, converts and stores one uploaded file, and
-// returns the stored file and its PDF page count. name is the file's name as uploaded.
-func (s *Server) storePartsReceipt(ctx context.Context, name string, fh *multipart.FileHeader) (partsreceipts.StoredFile, error) {
-	f, err := fh.Open()
-	if err != nil {
-		return partsreceipts.StoredFile{}, err
-	}
-	defer f.Close()
-	return s.partsReceiptFiles.Add(ctx, name, f)
-}
-
-// uploadName is a file's name as he uploaded it, as the app shows it.
-func uploadName(name string) string {
-	name = strings.Join(strings.Fields(name), " ")
-	if r := []rune(name); len(r) > 120 {
-		name = string(r[:120]) + "…"
-	}
-	if name == "" {
-		return "a file with no name"
-	}
-	return name
-}
-
-// removeFiles deletes stored files whose records are gone. A file it can't
-// delete only takes up space, so it is logged and the page goes on.
-func (s *Server) removeFiles(files ...string) {
-	if err := s.partsReceiptFiles.Remove(files...); err != nil {
-		slog.Error("a parts receipt file was left in the parts receipts folder", "err", err)
-	}
+	return list
 }
 
 // skippedCookie carries the messages about skipped files across the
@@ -383,7 +323,8 @@ func (s *Server) addPartsReceipts(w http.ResponseWriter, r *http.Request) {
 		j.closed(s, w, r, http.StatusUnprocessableEntity)
 		return
 	}
-	attached, skipped, err := s.attachPartsReceipts(r.Context(), j.Number, uploads(r))
+	sent := uploads(r)
+	skipped, err := s.records.AttachPartsReceipts(r.Context(), j.Number, sent)
 	switch {
 	case errors.Is(err, records.ErrArchivedJob):
 		j.closed(s, w, r, http.StatusUnprocessableEntity)
@@ -391,7 +332,11 @@ func (s *Server) addPartsReceipts(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, records.ErrNoJob):
 		http.NotFound(w, r)
 		return
-	case attached == 0 && len(skipped) > 0:
+	case err != nil:
+		s.fail(w, r, err)
+		return
+	case len(sent) > 0 && len(skipped) == len(sent):
+		// Each file is either attached or skipped, so none was attached.
 		s.showPanel(w, r, http.StatusUnprocessableEntity, j, nil, skipped)
 		return
 	}
@@ -415,7 +360,7 @@ func (s *Server) removePartsReceiptPage(w http.ResponseWriter, r *http.Request) 
 	j.render(s, w, r, http.StatusOK, questionEntry(&jobQuestion{Ask: ask, Action: action, Cancel: j.panelPath(), Button: "Remove parts receipt"}))
 }
 
-// removePartsReceipt removes a parts receipt and its file, and goes back to
+// removePartsReceipt removes a parts receipt and its files, and goes back to
 // the job's parts receipts.
 func (s *Server) removePartsReceipt(w http.ResponseWriter, r *http.Request) {
 	j, p, ok := s.pickedJobPartsReceipt(w, r)
@@ -427,40 +372,43 @@ func (s *Server) removePartsReceipt(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, records.ErrArchivedJob):
 		j.closed(s, w, r, http.StatusUnprocessableEntity)
 		return
-	case errors.Is(err, records.ErrNoPartsReceipt):
-	case err != nil:
+	case err != nil && !errors.Is(err, records.ErrNoPartsReceipt):
 		s.fail(w, r, err)
 		return
-	default:
-		s.removeFiles(p.Names()...)
 	}
 	http.Redirect(w, r, j.panelPath(), http.StatusSeeOther)
 }
 
-// servePartsReceipt sends a parts receipt's stored file.
+// servePartsReceipt sends a parts receipt's stored file: the photo or the
+// PDF, or with ?page= the picture of that page of a PDF.
 func (s *Server) servePartsReceipt(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.pickedPartsReceipt(w, r)
-	if !ok {
+	id, err := strconv.ParseInt(r.PathValue("partsReceipt"), 10, 64)
+	if err != nil {
+		http.NotFound(w, r)
 		return
 	}
-	name, contentType := p.StoredName, "image/jpeg"
+	page := 0
 	if value := r.URL.Query().Get("page"); value != "" {
-		page, err := strconv.Atoi(value)
-		if err != nil || page < 1 || page > p.PictureCount() {
+		if page, err = strconv.Atoi(value); err != nil || page < 1 {
 			http.NotFound(w, r)
 			return
 		}
-		name = p.PictureName(page)
-	} else if p.PDFPages > 0 {
-		contentType = "application/pdf"
-		w.Header().Set("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": p.UploadedName}))
 	}
-	f, err := s.partsReceiptFiles.Open(name)
+	p, f, err := s.records.OpenPartsReceipt(r.Context(), id, page)
+	if errors.Is(err, records.ErrNoPartsReceipt) {
+		http.NotFound(w, r)
+		return
+	}
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	defer f.Close()
+	contentType := "image/jpeg"
+	if page == 0 && p.PDFPages > 0 {
+		contentType = "application/pdf"
+		w.Header().Set("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": p.UploadedName}))
+	}
 	info, err := f.Stat()
 	if err != nil {
 		s.fail(w, r, err)

@@ -345,16 +345,21 @@ func (r *Records) editJob(ctx context.Context, number, vehicleID int64, j Job) e
 }
 
 // DeleteJob deletes the job with the given number and its parts receipts,
-// and returns the names of the parts receipt files, for the caller to delete.
-// Its number is never used again. A removed service that no job uses any
-// more is deleted too. It returns ErrArchivedJob for a job on an archived
-// vehicle and ErrNoJob when there is no such job.
-func (r *Records) DeleteJob(ctx context.Context, number int64) ([]string, error) {
+// then their files. Its number is never used again. A removed service that
+// no job uses any more is deleted too. It returns ErrArchivedJob for a job on
+// an archived vehicle and ErrNoJob when there is no such job.
+func (r *Records) DeleteJob(ctx context.Context, number int64) error {
+	r.partsReceiptChanges.RLock()
+	defer r.partsReceiptChanges.RUnlock()
 	files, err := r.deleteJob(ctx, number)
-	if err != nil && !errors.Is(err, ErrNoJob) && !errors.Is(err, ErrArchivedJob) {
-		return nil, fmt.Errorf("records: delete job %d: %w", number, err)
+	if err != nil {
+		if !errors.Is(err, ErrNoJob) && !errors.Is(err, ErrArchivedJob) {
+			err = fmt.Errorf("records: delete job %d: %w", number, err)
+		}
+		return err
 	}
-	return files, err
+	r.removeFiles(files...)
+	return nil
 }
 
 func (r *Records) deleteJob(ctx context.Context, number int64) ([]string, error) {

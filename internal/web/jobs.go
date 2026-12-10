@@ -278,9 +278,9 @@ func (s *Server) jobRoutes() {
 	for _, path := range []string{"/vehicles/{id}/jobs/{number}", "/jobs/{number}"} {
 		s.mux.Handle("GET "+path+"/customer-receipt", s.signedIn(http.HandlerFunc(s.customerReceiptPage)))
 		s.mux.Handle("GET "+path+"/edit", s.signedIn(http.HandlerFunc(s.editJobPage)))
-		s.mux.Handle("POST "+path, s.signedIn(s.changesPartsReceipts(s.editJob)))
+		s.mux.Handle("POST "+path, s.signedIn(http.HandlerFunc(s.editJob)))
 		s.mux.Handle("GET "+path+"/delete", s.signedIn(http.HandlerFunc(s.deleteJobPage)))
-		s.mux.Handle("POST "+path+"/delete", s.signedIn(s.changesPartsReceipts(s.deleteJob)))
+		s.mux.Handle("POST "+path+"/delete", s.signedIn(http.HandlerFunc(s.deleteJob)))
 		s.partsReceiptRoutes(path)
 	}
 	s.mux.Handle("GET "+partsReceiptFile, s.signedIn(http.HandlerFunc(s.servePartsReceipt)))
@@ -290,9 +290,10 @@ func (s *Server) jobRoutes() {
 // the job just saved, and keeps the messages about skipped files for the
 // next page. A file it can't attach is skipped with a message, as the job is
 // saved. It answers with an error page and returns false only when the job
-// takes no parts receipts, which a save that just worked rules out.
+// takes no parts receipts, which a save that just worked rules out, or the
+// database fails.
 func (s *Server) attachFromJobForm(w http.ResponseWriter, r *http.Request, number int64) bool {
-	_, skipped, err := s.attachPartsReceipts(r.Context(), number, uploads(r))
+	skipped, err := s.records.AttachPartsReceipts(r.Context(), number, uploads(r))
 	if err != nil {
 		s.fail(w, r, err)
 		return false
@@ -438,7 +439,7 @@ func (s *Server) deleteJob(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	files, err := s.records.DeleteJob(r.Context(), j.Number)
+	err := s.records.DeleteJob(r.Context(), j.Number)
 	if errors.Is(err, records.ErrArchivedJob) {
 		j.closed(s, w, r, http.StatusUnprocessableEntity)
 		return
@@ -447,7 +448,6 @@ func (s *Server) deleteJob(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.removeFiles(files...)
 	http.Redirect(w, r, j.scope.back()+"?deleted="+strconv.FormatInt(j.Number, 10), http.StatusSeeOther)
 }
 

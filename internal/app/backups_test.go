@@ -3,9 +3,12 @@ package app_test
 import (
 	"archive/zip"
 	"encoding/binary"
+	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -162,6 +165,91 @@ func TestDownloadBackupIncludesFreshRecordsAndTheWholePartsReceiptsFolder(t *tes
 		t.Fatal(err)
 	}
 	showRestoredVehicle(t, snapshot, vehicle.Path)
+}
+
+// A download made while another browser saves and deletes jobs with parts
+// receipts holds every file its records name. Whether a download lands in
+// the middle of a change depends on timing, so a broken app can pass this
+// test, but a working one never fails it.
+func TestADownloadTakenWhilePartsReceiptsChangeHasEveryFileItsRecordsName(t *testing.T) {
+	needsVips(t)
+	b, accordPage := vehicleWithJobs(t)
+	photo := sample(t, "receipt.png", "scan.png")
+	oil := job{date: "2026-11-18", services: []string{"Oil change"}}
+
+	other := b.Copy()
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		for number := 1001; ; number++ {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			other.PostFiles(accordPage+"/jobs", oil.form(), "parts_receipt", photo, photo)
+			other.Post(fmt.Sprintf("%s/jobs/%d/delete", accordPage, number), nil)
+		}
+	}()
+	defer func() {
+		close(stop)
+		<-done
+	}()
+
+	for i := range 5 {
+		p := b.Post("/settings/backup/download", nil)
+		if p.Status != http.StatusOK {
+			t.Fatalf("download %d returned %d", i, p.Status)
+		}
+		restored := restoreDownload(t, p.Body)
+		jobs := restored.Get("/vehicles")
+		for _, m := range partsReceiptsLink.FindAllStringSubmatch(jobs.Body, -1) {
+			for name, picture := range photos(t, restored.Get(m[1])) {
+				if got := restored.Follow(picture); got.Status != http.StatusOK {
+					t.Errorf("download %d lists %s on %s, and its picture returns %d", i, name, m[1], got.Status)
+				}
+			}
+		}
+	}
+}
+
+// partsReceiptsLink is the link in a job row's "Parts receipts" cell.
+var partsReceiptsLink = regexp.MustCompile(`<a class="rc[^"]*" href="([^"]+)"`)
+
+// restoreDownload puts the database and the parts receipts folder from a
+// download's zip in a new data folder, and returns a signed-in browser on an
+// app started there.
+func restoreDownload(t *testing.T, body string) *apptest.Browser {
+	t.Helper()
+	z, err := zip.NewReader(strings.NewReader(body), int64(len(body)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	for _, f := range z.File {
+		if strings.HasSuffix(f.Name, "/") {
+			continue
+		}
+		dst := filepath.Join(dir, filepath.FromSlash(f.Name))
+		if err := os.MkdirAll(filepath.Dir(dst), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		r, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := io.ReadAll(r)
+		r.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dst, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	restored := apptest.StartIn(t, dir, clock.NewManual(apptest.Start)).Browser()
+	restored.SignIn(password)
+	return restored
 }
 
 // The version 6 fixture was created by 2215b07 by setting up the app and

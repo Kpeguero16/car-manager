@@ -12,12 +12,10 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	"garage/internal/backups"
 	"garage/internal/clock"
-	"garage/internal/partsreceipts"
 	"garage/internal/records"
 	"garage/internal/signin"
 )
@@ -48,24 +46,20 @@ var Tabs = []Tab{
 
 // Server serves the pages.
 type Server struct {
-	signin              *signin.SignIn
-	records             *records.Records
-	partsReceiptFiles   *partsreceipts.Folder
-	partsReceiptChanges sync.RWMutex
-	clock               clock.Clock
-	backups             *backups.Backups
-	pages               map[string]*template.Template
-	mux                 *http.ServeMux
+	signin  *signin.SignIn
+	records *records.Records
+	clock   clock.Clock
+	backups *backups.Backups
+	pages   map[string]*template.Template
+	mux     *http.ServeMux
 
 	// Version is the app's version, shown on the Settings tab.
 	Version string
 }
 
-// New returns the server for the app. files is the parts receipts folder,
-// and c
-// gives "today" for the job form.
-func New(s *signin.SignIn, r *records.Records, files *partsreceipts.Folder, c clock.Clock, copies *backups.Backups) (*Server, error) {
-	srv := &Server{signin: s, records: r, partsReceiptFiles: files, clock: c, backups: copies, pages: map[string]*template.Template{}, mux: http.NewServeMux()}
+// New returns the server for the app. c gives "today" for the job form.
+func New(s *signin.SignIn, r *records.Records, c clock.Clock, copies *backups.Backups) (*Server, error) {
+	srv := &Server{signin: s, records: r, clock: c, backups: copies, pages: map[string]*template.Template{}, mux: http.NewServeMux()}
 	for _, name := range []string{"setup", "signin"} {
 		t, err := template.ParseFS(templateFiles, "templates/layout.html", "templates/"+name+".html")
 		if err != nil {
@@ -313,14 +307,4 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, page
 func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	slog.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
 	http.Error(w, "Something went wrong. The app's log has the details.", http.StatusInternalServerError)
-}
-
-// changesPartsReceipts lets job and parts receipt edits run concurrently,
-// but keeps them out while a download copies the database and files.
-func (s *Server) changesPartsReceipts(handler http.HandlerFunc) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		s.partsReceiptChanges.RLock()
-		defer s.partsReceiptChanges.RUnlock()
-		handler.ServeHTTP(w, r)
-	})
 }
